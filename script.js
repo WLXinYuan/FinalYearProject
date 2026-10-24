@@ -26,6 +26,7 @@
     calScale: 1,
     previewScale: 1,
     userPDmm: null,
+    scanPDmm: null,        // PD in mm measured from the iris during an auto scan
     crop: null,          // {x,y,w,h} in crop-display pixel coords
     cropNaturalW: 0,
     cropNaturalH: 0
@@ -80,7 +81,10 @@
 
   // ---------- screen helpers ----------
   const screens = ['start','capture','crop','calibrate','results'];
+  let currentScreen = 'start';
   function showScreen(name, stageNum, stageLabel){
+    if(currentScreen === 'results' && name !== 'results') stopCamera();   // also ends live try-on
+    currentScreen = name;
     screens.forEach(s=>{
       document.getElementById('screen-'+s).style.display = (s===name)?'':'none';
     });
@@ -172,6 +176,7 @@
   });
 
   function stopCamera(){
+    stopLive();
     document.dispatchEvent(new Event('scan:stop'));
     if(state.stream){
       state.stream.getTracks().forEach(t=>t.stop());
@@ -456,12 +461,13 @@
     state.shape = classifyShape(m);
     renderResults();
     showScreen('results', 4, 'STAGE 04 / RESULTS');
+    if(state.source === 'camera') startLive();   // uploads keep the still-photo preview
   }
 
   document.getElementById('btnRecalibrate').addEventListener('click', goToCalibrate);
   document.getElementById('btnStartOver').addEventListener('click', ()=>{
     stopCamera();
-    state.points = {}; state.metrics=null; state.shape=null; state.selectedStyle=null; state.userPDmm=null;
+    state.points = {}; state.metrics=null; state.shape=null; state.selectedStyle=null; state.userPDmm=null; state.scanPDmm=null;
     const pdInput = document.getElementById('pdInput');
     if(pdInput) pdInput.value = '';
     const pdWrap = document.getElementById('pdInputWrap');
@@ -480,7 +486,8 @@
     // We only need a real-world mm value to turn that pixel measurement into cm:
     // use the customer's entered PD if they gave one, otherwise the population
     // average — no need to ask by default.
-    const pdMm = usingReal ? state.userPDmm : DEFAULT_PD_MM;
+    const usingScan = !usingReal && state.scanPDmm != null;
+    const pdMm = usingReal ? state.userPDmm : (usingScan ? state.scanPDmm : DEFAULT_PD_MM);
     const mmPerPx = pdMm / m.ipd;
 
     function toCm(px){ return ((px*mmPerPx)/10).toFixed(1)+' cm'; }
@@ -490,7 +497,7 @@
       ['Forehead width', toCm(m.foreheadWidth)],
       ['Cheekbone width', toCm(m.cheekboneWidth)],
       ['Jaw width', toCm(m.jawWidth)],
-      ['Pupil distance (PD)', (pdMm/10).toFixed(1)+' cm'+(usingReal?'':' (est.)')]
+      ['Pupil distance (PD)', pdMm.toFixed(1)+' mm'+(usingReal?'':(usingScan?'':' (est.)'))]
     ].map(([k,v])=>'<div class="measure-cell"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>').join('');
   }
 
@@ -560,10 +567,7 @@
       if(c.querySelector('.label').textContent === state.selectedStyle) c.classList.add('active');
     });
 
-    const previewCanvas = document.getElementById('previewCanvas');
-    const previewStageEl = document.getElementById('previewStage');
-    const fit = sizeCanvasToFit(previewCanvas, state.photoCanvas.width, state.photoCanvas.height, previewStageEl, 480);
-    state.previewScale = fit.scale;
+    fitPreviewToPhoto();
     drawPreview();
   }
 
@@ -582,6 +586,7 @@
   }
 
   function drawPreview(){
+    if(liveRunning) return;   // the live loop redraws every frame with the current style/colour
     const canvas = document.getElementById('previewCanvas');
     const ctx = canvas.getContext('2d');
     ctx.clearRect(0,0,canvas.width,canvas.height);
@@ -605,7 +610,8 @@
   }
 
   // ---------- glasses drawing ----------
-  function drawGlasses(ctx, style, cx, cy, totalWidth, color, isIcon){
+  // frame proportions shared by the static preview and the live renderer
+  function lensDims(style, totalWidth){
     const bridge = totalWidth * 0.14;
     const lensW = (totalWidth - bridge) / 2;
     let lensH;
@@ -616,6 +622,12 @@
       case 'Oval': lensH = lensW * 0.72; break;
       default: lensH = lensW * 0.66;
     }
+    return {bridge, lensW, lensH};
+  }
+
+  function drawGlasses(ctx, style, cx, cy, totalWidth, color, isIcon, opts){
+    opts = opts || {};
+    const {bridge, lensW, lensH} = lensDims(style, totalWidth);
     const leftCx = cx - (bridge/2 + lensW/2);
     const rightCx = cx + (bridge/2 + lensW/2);
     const lensY = cy;
@@ -646,7 +658,7 @@
     // photo behind each lens, like light bending through glass, instead of a
     // flat tinted shape. This is the main thing that reads as "photographic"
     // rather than illustrated.
-    if(!isIcon){
+    if(!isIcon && !opts.noRefraction){
       applyLensRefraction(ctx, style, leftCx, lensY, lensW, lensH);
       applyLensRefraction(ctx, style, rightCx, lensY, lensW, lensH);
     }
@@ -689,7 +701,8 @@
       drawHinge(ctx, leftCx - lensW*0.48, lensY - lensH*0.15, hingeSize, color);
       drawHinge(ctx, rightCx + lensW*0.48, lensY - lensH*0.15, hingeSize, color);
 
-      // curved temple arms, angled back toward the ears
+      // curved temple arms, angled back toward the ears (live mode draws its own 3-D arms)
+      if(!opts.skipArms){
       ctx.lineCap = 'round';
       ctx.lineWidth = rimW*0.8;
       ctx.strokeStyle = frameGradient(ctx, color, leftCx-lensW*0.8, lensY, lensW*0.6, lensH*0.6);
@@ -704,6 +717,7 @@
       ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.lineCap = 'butt';
+      }
     }
 
     if(style === 'Browline'){
@@ -896,12 +910,208 @@
 
   // Called by scanner.js when an automatic face scan succeeds.
   // Points are already in photoCanvas pixel coordinates, in the same 10-key shape as manual calibration.
-  window.__fypAcceptScan = function(canvas, pts){
+  window.__fypAcceptScan = function(canvas, pts, extra){
+    state.scanPDmm = (extra && extra.pdMm) || null;
     state.photoCanvas = canvas;
     state.points = pts;
-    stopCamera();
+    if(!(extra && extra.live && state.stream)) stopCamera();   // live camera scan keeps the stream open
     computeAndShowResults();
   };
+
+  // ---------- LIVE try-on (camera source only) ----------
+  // After a camera scan we keep the stream open and, every frame, re-detect the face
+  // (scanner.js exposes window.__fypDetect) and redraw the glasses on it, so the user
+  // can turn their head freely. Uploaded photos never enter this path.
+  const liveVideo  = document.getElementById('liveVideo');
+  const liveHint   = document.getElementById('liveHint');
+  const liveToggle = document.getElementById('liveToggle');
+  let liveRunning = false, liveRaf = 0, liveLastT = -1;
+  let livePose = null, livePoseAt = 0, liveHintText = null;
+
+  // tiny 3-vector helpers
+  function vadd(a,b){ return {x:a.x+b.x, y:a.y+b.y, z:a.z+b.z}; }
+  function vsub(a,b){ return {x:a.x-b.x, y:a.y-b.y, z:a.z-b.z}; }
+  function vscale(a,k){ return {x:a.x*k, y:a.y*k, z:a.z*k}; }
+  function vdot(a,b){ return a.x*b.x + a.y*b.y + a.z*b.z; }
+  function vlen(a){ return Math.hypot(a.x, a.y, a.z); }
+  function vnorm(a){ const l = vlen(a) || 1; return {x:a.x/l, y:a.y/l, z:a.z/l}; }
+  function vcross(a,b){ return {x:a.y*b.z-a.z*b.y, y:a.z*b.x-a.x*b.z, z:a.x*b.y-a.y*b.x}; }
+
+  function liveSupported(){
+    return state.source === 'camera' && typeof window.__fypDetect === 'function' &&
+           typeof window.__fypLiveReady === 'function' && window.__fypLiveReady();
+  }
+
+  function showLiveHint(text){
+    if(text === liveHintText) return;
+    liveHintText = text;
+    liveHint.style.display = text ? '' : 'none';
+    liveHint.innerHTML = text || '';
+  }
+
+  function fitPreviewToPhoto(){
+    const canvas = document.getElementById('previewCanvas');
+    const fit = sizeCanvasToFit(canvas, state.photoCanvas.width, state.photoCanvas.height, document.getElementById('previewStage'), 480);
+    state.previewScale = fit.scale;
+  }
+  function fitLiveCanvas(){
+    const canvas = document.getElementById('previewCanvas');
+    sizeCanvasToFit(canvas, liveVideo.videoWidth, liveVideo.videoHeight, document.getElementById('previewStage'), 480);
+  }
+
+  // Head pose from landmarks, in canvas pixels, on the MIRRORED frame (what the user sees).
+  //   ex = face "right" axis, ey = face "down" axis, ez = face "backwards" axis (into the head).
+  // Projecting ex/ey onto the screen gives roll + yaw foreshortening + pitch shear in one go,
+  // and ez tells us where the temple arms point on screen.
+  // Size comes from 3-D distances (x,y,z), so it doesn't shrink when the head turns.
+  function computeLivePose(lm, cw, ch, m){
+    const P = i => ({ x:(1-lm[i].x)*cw, y:lm[i].y*ch, z:lm[i].z*cw });
+    const sideDir = (a,b)=>{ let v = vsub(P(a),P(b)); if(v.x < 0) v = vscale(v,-1); return vnorm(v); };
+    const ex = vnorm(vadd(vadd(sideDir(234,454), sideDir(127,356)), sideDir(21,251)));
+    const down = vsub(P(152), P(10));
+    const ey = vnorm(vsub(down, vscale(ex, vdot(down, ex))));
+    const ez = vcross(ex, ey);
+    const e1 = P(468), e2 = P(473);
+    const mid = vscale(vadd(e1, e2), 0.5);
+    // how much bigger/smaller is the face now than in the calibrated photo?
+    const f1 = vlen(vsub(e1, e2)) / m.ipd;
+    const f2 = vlen(vsub(P(234), P(454))) / m.cheekboneWidth;
+    const W  = m.foreheadWidth * 0.85 * (f1 + f2) / 2;     // same 85%-of-temple-width rule as the static preview
+    const d  = W * 0.09;                                    // frame front sits a little ahead of the eyes
+    return { cx: mid.x - ez.x*d, cy: mid.y - ez.y*d, W, ex, ey, ez };
+  }
+
+  function smoothPose(prev, next, a){
+    if(!prev) return next;
+    const mix  = (p,n)=> p + (n-p)*a;
+    const mixV = (p,n)=> ({x:mix(p.x,n.x), y:mix(p.y,n.y), z:mix(p.z,n.z)});
+    const ex = vnorm(mixV(prev.ex, next.ex));
+    const ey = vnorm(vsub(mixV(prev.ey, next.ey), vscale(ex, vdot(mixV(prev.ey, next.ey), ex))));
+    return { cx:mix(prev.cx,next.cx), cy:mix(prev.cy,next.cy), W:mix(prev.W,next.W), ex, ey, ez:vcross(ex,ey) };
+  }
+
+  function drawLiveGlasses(ctx, pose, style, color){
+    const W = pose.W, ex = pose.ex, ey = pose.ey, ez = pose.ez;
+    if(!isFinite(W) || W <= 0) return;
+    const {bridge, lensW, lensH} = lensDims(style, W);
+    const hx = bridge/2 + lensW*0.98, hy = -lensH*0.15;      // hinge position, matches drawGlasses()
+    const at = (lx,ly,lz)=>({ x: pose.cx + lx*ex.x + ly*ey.x + lz*ez.x, y: pose.cy + lx*ex.y + ly*ey.y + lz*ez.y });
+    const rimW = Math.max(1.3, W*0.022);
+
+    // temple arms in 3-D, drawn first so the frame overlaps the hinge.
+    // The arm on the far side of a turned head is hidden behind the head, so it fades out.
+    ctx.save();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    [-1, 1].forEach(sg=>{
+      const zSide = sg * ex.z;                                // > 0  ->  this side is farther from the camera
+      const alpha = zSide > 0 ? clamp(1 - zSide*5, 0, 1) : 1;
+      if(alpha < 0.04) return;
+      const p0 = at(sg*hx, hy, 0);
+      const p1 = at(sg*hx*1.08, hy, W*0.62);
+      const c  = at(sg*hx*1.12, hy, W*0.82);
+      const p2 = at(sg*hx*1.12, hy + lensH*0.4, W*0.95);
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.lineWidth = rimW * 0.85;
+      ctx.strokeStyle = frameGradient(ctx, color, p0.x, p0.y, W*0.5, W*0.5);
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.quadraticCurveTo(c.x, c.y, p2.x, p2.y);
+      ctx.stroke();
+    });
+    ctx.restore();
+
+    // front frame: the normal 2-D drawing, mapped through the head's orientation
+    ctx.save();
+    ctx.transform(ex.x, ex.y, ey.x, ey.y, pose.cx, pose.cy);
+    drawGlasses(ctx, style, 0, 0, W, color, false, { skipArms:true, noRefraction:true });
+    ctx.restore();
+  }
+
+  function liveLoop(){
+    if(!liveRunning) return;
+    liveRaf = requestAnimationFrame(liveLoop);
+    const v = liveVideo;
+    if(v.readyState < 2 || !v.videoWidth) return;
+    const canvas = document.getElementById('previewCanvas');
+    const ctx = canvas.getContext('2d');
+    const cw = canvas.width, ch = canvas.height;
+
+    if(v.currentTime !== liveLastT){                          // only run the model on new camera frames
+      liveLastT = v.currentTime;
+      let res = null;
+      try{ res = window.__fypDetect(v); }catch(e){ res = null; }
+      const lm = res && res.faceLandmarks && res.faceLandmarks[0];
+      if(lm && state.metrics){
+        const now = performance.now();
+        const raw = computeLivePose(lm, cw, ch, state.metrics);
+        const stale = now - livePoseAt > 400;
+        livePose = smoothPose(stale ? null : livePose, raw, 0.55);
+        livePoseAt = now;
+      }
+    }
+
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.clearRect(0,0,cw,ch);
+    ctx.save(); ctx.translate(cw,0); ctx.scale(-1,1);         // mirror, same as the scan preview
+    ctx.drawImage(v, 0, 0, cw, ch);
+    ctx.restore();
+
+    if(livePose && performance.now() - livePoseAt < 400){
+      if(state.selectedStyle) drawLiveGlasses(ctx, livePose, state.selectedStyle, state.selectedColor);
+      showLiveHint('Live — turn your head slowly to check the side profile');
+    } else {
+      showLiveHint('Face not found — look at the camera');
+    }
+  }
+
+  async function startLive(){
+    if(!liveSupported()){ liveToggle.style.display = 'none'; return; }
+    try{
+      if(!state.stream){                                      // manual-capture / recalibrate paths closed the camera
+        state.stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user' }, audio:false });
+      }
+    }catch(err){
+      liveToggle.style.display = 'none';
+      showLiveHint('Live view unavailable (' + (err.message || err.name) + ') — showing your captured photo.');
+      return;
+    }
+    if(currentScreen !== 'results'){ stopCamera(); return; }  // user left while the camera was starting
+    liveVideo.srcObject = state.stream;
+    try{ await liveVideo.play(); }catch(e){}
+    if(!liveVideo.videoWidth) await new Promise(r=>liveVideo.addEventListener('loadeddata', r, { once:true }));
+    if(currentScreen !== 'results') return;
+    fitLiveCanvas();
+    liveToggle.style.display = '';
+    liveToggle.textContent = 'Show captured photo instead';
+    livePose = null; liveLastT = -1; liveHintText = null;
+    liveRunning = true;
+    liveLoop();
+  }
+
+  function stopLive(){
+    liveRunning = false;
+    cancelAnimationFrame(liveRaf);
+    livePose = null;
+    if(liveVideo) liveVideo.srcObject = null;
+    if(liveToggle) liveToggle.style.display = 'none';
+    showLiveHint('');
+  }
+
+  liveToggle.addEventListener('click', ()=>{
+    if(liveRunning){                                          // freeze on the captured photo
+      liveRunning = false;
+      cancelAnimationFrame(liveRaf);
+      fitPreviewToPhoto();
+      drawPreview();
+      showLiveHint('');
+      liveToggle.textContent = 'Back to live camera';
+    } else {                                                  // resume live
+      fitLiveCanvas();
+      livePose = null; liveLastT = -1;
+      liveRunning = true;
+      liveToggle.textContent = 'Show captured photo instead';
+      liveLoop();
+    }
+  });
 
   // ---------- responsive re-fit on resize / orientation change ----------
   // Canvases are sized once when a screen is entered, so without this a phone
@@ -925,10 +1135,8 @@
         }
         drawCrop();
       } else if(document.getElementById('screen-results').style.display !== 'none'){
-        const previewCanvas = document.getElementById('previewCanvas');
-        const fit = sizeCanvasToFit(previewCanvas, state.photoCanvas.width, state.photoCanvas.height, document.getElementById('previewStage'), 480);
-        state.previewScale = fit.scale;
-        drawPreview();
+        if(liveRunning){ fitLiveCanvas(); }
+        else { fitPreviewToPhoto(); drawPreview(); }
       }
     }, 150);
   }

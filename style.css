@@ -456,3 +456,6 @@
 /* camera screen: show the full, uncropped frame; overlay sits exactly on top */
 #stage{ min-height:0; max-height:none; display:block; }
 #stage video{ position:static; width:100%; height:auto; object-fit:contain; display:block; }
+
+/* hidden video element that feeds the live try-on canvas (kept in the DOM so browsers keep decoding it) */
+#liveVideo{ position:absolute; left:0; top:0; width:2px; height:2px; opacity:0; pointer-events:none; }

@@ -67,7 +67,7 @@
       <p class="sub">Look straight at the camera, keep your hair off your forehead and jaw, and hold still. The scan captures automatically once your face is steady.</p>
       <div class="stage" id="stage">
         <video id="video" autoplay playsinline muted style="transform:scaleX(-1);"></video>
-        <canvas id="scanOverlay" style="transform:scaleX(-1);"></canvas>
+        <canvas id="scanOverlay"></canvas>
         <div class="hint-bar" id="scanHint">Loading face model…</div>
       </div>
       <div class="btn-row">
@@ -135,8 +135,11 @@
           <span style="font-family:var(--mono); font-size:10.5px; color:var(--ink-dim);">FRAME COLOR</span>
         </div>
         <div class="color-row" id="colorRow"></div>
-        <div class="stage" id="previewStage" style="max-height:420px;">
+        <button type="button" class="pd-edit-link" id="liveToggle" style="display:none; margin-bottom:10px;">Show captured photo instead</button>
+        <div class="stage" id="previewStage">
           <canvas id="previewCanvas"></canvas>
+          <video id="liveVideo" autoplay playsinline muted></video>
+          <div class="hint-bar" id="liveHint" style="display:none;"></div>
         </div>
         <div class="style-gallery" id="styleGallery"></div>
       </div>
@@ -147,14 +150,14 @@
       </div>
 
       <div class="footnote">
-        <b>How this works:</b> face length, forehead (temple) width, cheekbone width, and jaw width are measured from your marked points, then compared to classify a face shape. A photo has no built-in real-world scale, so cm figures are calibrated off your pupil distance (PD) — your entered value if you gave one, otherwise the population average of 63mm, which will be off if your PD isn't close to average. Recommended styles follow a face-shape-to-frame table drawn from published styling guidance, and frame width is sized to ~85% of your temple width, per the same guidance. Worth knowing: in a survey cited alongside this research, people's actual frame choices matched these guidelines only about 76% of the time — treat this as a starting point, not a rule.
+        <b>How this works:</b> face length, forehead (temple) width, cheekbone width, and jaw width are measured from your marked points, then compared to classify a face shape. A photo has no built-in real-world scale, so cm figures need a reference: your entered PD if you gave one; otherwise, for camera scans, your iris width (about 11.7mm in most adults, varying a few percent between people); for uploaded photos, the population-average PD of 63mm. Treat the cm values as approximate. Recommended styles follow a face-shape-to-frame table drawn from published styling guidance, and frame width is sized to ~85% of your temple width, per the same guidance. Worth knowing: in a survey cited alongside this research, people's actual frame choices matched these guidelines only about 76% of the time — treat this as a starting point, not a rule.
       </div>
     </div>
 
   </div>
 </div>
 
-<script src="script.js?v=4"></script>
-<script type="module" src="scanner.js?v=1"></script>
+<script src="script.js?v=6"></script>
+<script type="module" src="scanner.js?v=5"></script>
 </body>
 </html>
