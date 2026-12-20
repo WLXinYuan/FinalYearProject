@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Card check — AR Eyewear Fitting</title>
+<link rel="stylesheet" href="style.css" />
+<style>
+  body{ align-items:flex-start; }   /* keep the photo from jumping when the result panel appears */
+  .cc-steps{ margin:0 0 14px; padding-left:20px; font-size:13px; line-height:1.65; color:var(--ink-dim); }
+  .cc-steps b{ color:var(--ink); }
+  .cc-note{ font-family:var(--mono); font-size:10.5px; line-height:1.6; color:var(--ink-dim); margin-top:10px; }
+  .cc-warn{ color:#e0b46a; }
+  .cc-table{ width:100%; border-collapse:collapse; font-family:var(--mono); font-size:12px; margin-top:12px; }
+  .cc-table th{ text-align:left; font-weight:400; font-size:10px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-dim); padding:6px 8px; border-bottom:1px solid var(--line); }
+  .cc-table td{ padding:8px; border-bottom:1px solid var(--line); color:var(--ink); }
+  .cc-table td.dim{ color:var(--ink-dim); }
+  .cc-big{ font-family:var(--mono); font-size:26px; color:var(--brass); }
+  .cc-actions{ display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  #ccCanvas{ cursor:crosshair; touch-action:none; max-width:100%; }
+  a.btn{ text-decoration:none; display:inline-block; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="brand">
+      <div>
+        <h1>Card check</h1>
+        <span>MEASURE YOUR REAL PUPIL DISTANCE WITH A BANK CARD</span>
+      </div>
+    </div>
+    <a class="stagebadge" href="index.html" style="text-decoration:none;">‹ BACK TO APP</a>
+  </div>
+
+  <div class="body">
+    <h2 class="title">Check the measurements with a credit card</h2>
+    <p class="sub">A photo has no built-in scale. A standard bank card is exactly 85.6 mm wide, so holding one next to your face gives the camera a real ruler.</p>
+
+    <ol class="cc-steps">
+      <li>Take off glasses. Hold a <b>bank, credit or ID card</b> flat against your <b>forehead</b>, long side horizontal, facing the camera. Keep both eyes uncovered.</li>
+      <li>Sit about an arm's length from the screen, look straight into the camera and press <b>Capture</b>.</li>
+      <li>On the photo, click the <b>left end</b> and the <b>right end</b> of the card's long edge. You can drag either point to adjust it.</li>
+    </ol>
+
+    <div id="ccErr"></div>
+
+    <!-- camera -->
+    <div id="ccLive">
+      <div class="stage" id="ccStage" style="min-height:0; max-height:none; display:block;">
+        <video id="ccVideo" autoplay playsinline muted style="position:static; width:100%; height:auto; transform:scaleX(-1); display:block;"></video>
+        <div class="hint-bar" id="ccHint">Press “Start camera”.</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="ccStart">Start camera</button>
+        <button class="btn" id="ccCapture" disabled>Capture</button>
+      </div>
+    </div>
+
+    <!-- captured photo -->
+    <div id="ccShot" style="display:none;">
+      <div class="stage crosshair" style="min-height:0; max-height:none; display:block;">
+        <canvas id="ccCanvas"></canvas>
+        <div class="hint-bar" id="ccShotHint"></div>
+      </div>
+      <div class="btn-row">
+        <button class="btn secondary" id="ccResetPts">Reset card points</button>
+        <button class="btn secondary" id="ccRetake">Retake photo</button>
+      </div>
+    </div>
+
+    <!-- result -->
+    <div class="panel" id="ccResult" style="display:none; margin-top:16px;"></div>
+
+    <div class="footnote">
+      <b>How accurate is this?</b> The card is a known size, so the scale itself is exact. The main limit is depth: your pupils sit a couple of cm behind your forehead, so this method tends to read the pupil distance slightly low, by roughly 3–5% at arm's length. The card must also face the camera squarely (a tilted card looks narrower and makes the result too small). Treat the result as good to about ±2–3 mm, much better than guessing, but not an optician's measurement.
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "./vendor/vision_bundle.mjs";
+
+const MODEL_URL = "models/face_landmarker.task";
+const WASM_DIR  = "vendor/wasm";
+const CARD_MM   = 85.6;     // ISO/IEC 7810 ID-1 card: 85.60 x 53.98 mm
+const IRIS_MM   = 11.7;     // same iris assumption the main app uses (for comparison only)
+const DEFAULT_PD = 63;
+
+const $ = id => document.getElementById(id);
+const video = $('ccVideo'), canvas = $('ccCanvas'), ctx = canvas.getContext('2d');
+let stream = null, landmarker = null, loading = null;
+let shot = null;            // { lm: landmarks (normalized), irisPd: number|null }
+let pts = [];               // card end points in canvas pixels (max 2)
+let drag = -1;
+
+function err(msg){ $('ccErr').innerHTML = msg ? '<div class="err-msg">'+msg+'</div>' : ''; }
+
+async function loadModel(){
+  if(landmarker) return landmarker;
+  if(!loading){
+    loading = (async ()=>{
+      const fileset = await FilesetResolver.forVisionTasks(WASM_DIR);
+      const mk = delegate => FaceLandmarker.createFromOptions(fileset, {
+        baseOptions:{ modelAssetPath: MODEL_URL, delegate }, runningMode:'IMAGE', numFaces:1
+      });
+      try{ return await mk('GPU'); }catch(e){ return await mk('CPU'); }
+    })();
+  }
+  landmarker = await loading;
+  return landmarker;
+}
+
+$('ccStart').addEventListener('click', async ()=>{
+  err('');
+  $('ccHint').textContent = 'Starting camera and loading the face model…';
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user' }, audio:false });
+    video.srcObject = stream;
+    await loadModel();
+    $('ccCapture').disabled = false;
+    $('ccStart').disabled = true;
+    $('ccHint').textContent = 'Hold the card flat against your forehead, then press Capture.';
+  }catch(e){
+    $('ccHint').textContent = 'Press “Start camera”.';
+    err('Could not start the camera or load the face model ('+(e.message||e.name)+').');
+  }
+});
+
+$('ccCapture').addEventListener('click', ()=>{
+  if(!video.videoWidth) return;
+  const w = video.videoWidth, h = video.videoHeight;
+  canvas.width = w; canvas.height = h;
+  ctx.save(); ctx.translate(w,0); ctx.scale(-1,1); ctx.drawImage(video,0,0,w,h); ctx.restore();   // mirrored, same as the preview
+  let lm = null;
+  try{
+    const res = landmarker.detect(canvas);
+    lm = res && res.faceLandmarks && res.faceLandmarks[0];
+  }catch(e){ lm = null; }
+  if(!lm){
+    err('No face was found in that photo. Keep both eyes visible, look at the camera, and try again.');
+    return;
+  }
+  err('');
+  shot = { lm, w, h, irisPd: irisPd(lm, w, h) };
+  pts = [];
+  stopCamera();
+  $('ccLive').style.display = 'none';
+  $('ccShot').style.display = '';
+  $('ccResult').style.display = 'none';
+  setShotHint();
+  draw();
+});
+
+function stopCamera(){
+  if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
+  video.srcObject = null;
+  $('ccStart').disabled = false;
+  $('ccCapture').disabled = true;
+}
+
+$('ccRetake').addEventListener('click', ()=>{
+  shot = null; pts = [];
+  $('ccShot').style.display = 'none';
+  $('ccResult').style.display = 'none';
+  $('ccLive').style.display = '';
+  $('ccHint').textContent = 'Press “Start camera”.';
+});
+$('ccResetPts').addEventListener('click', ()=>{ pts = []; $('ccResult').style.display = 'none'; setShotHint(); draw(); });
+
+function setShotHint(){
+  $('ccShotHint').textContent = pts.length === 0 ? 'Click the LEFT end of the card’s long edge'
+    : pts.length === 1 ? 'Now click the RIGHT end of the card’s long edge'
+    : 'Drag a point to adjust it, or read the result below';
+}
+
+// ---- pixel distances from landmarks (canvas pixels) -------------------------
+function lmd(lm, a, b, w, h){ return Math.hypot((lm[a].x-lm[b].x)*w, (lm[a].y-lm[b].y)*h); }
+function irisPd(lm, w, h){          // the main app's iris-based PD estimate, for comparison only
+  const A = lmd(lm,469,471,w,h), B = lmd(lm,474,476,w,h), iris = (A+B)/2;
+  if(!iris || Math.abs(A-B)/iris > 0.12) return null;
+  const pd = lmd(lm,468,473,w,h) / iris * IRIS_MM;
+  return (pd >= 45 && pd <= 80) ? pd : null;
+}
+
+// ---- canvas interaction -------------------------------------------------------
+function toCanvas(e){
+  const r = canvas.getBoundingClientRect();
+  return { x:(e.clientX - r.left) * canvas.width / r.width, y:(e.clientY - r.top) * canvas.height / r.height };
+}
+canvas.addEventListener('pointerdown', e=>{
+  if(!shot) return;
+  const p = toCanvas(e), grab = Math.max(18, canvas.width/50);
+  drag = -1;
+  pts.forEach((q,i)=>{ if(Math.hypot(q.x-p.x,q.y-p.y) < grab) drag = i; });
+  if(drag < 0 && pts.length < 2){ pts.push(p); drag = pts.length-1; }
+  if(drag >= 0){ canvas.setPointerCapture(e.pointerId); pts[drag] = p; update(); }
+});
+canvas.addEventListener('pointermove', e=>{ if(drag >= 0){ pts[drag] = toCanvas(e); update(); } });
+canvas.addEventListener('pointerup',    ()=>{ drag = -1; });
+canvas.addEventListener('pointercancel',()=>{ drag = -1; });
+
+function update(){ setShotHint(); draw(); if(pts.length === 2) showResult(); else $('ccResult').style.display = 'none'; }
+
+function draw(){
+  if(!shot) return;
+  // photo is redrawn from the video frame we stored in the canvas itself, so keep a copy
+  if(!draw.base){ draw.base = document.createElement('canvas'); }
+  if(draw.base.width !== canvas.width || draw.stamp !== shot){
+    draw.base.width = canvas.width; draw.base.height = canvas.height;
+    // first draw after a capture: the canvas still holds the clean photo
+    draw.base.getContext('2d').drawImage(canvas,0,0);
+    draw.stamp = shot;
+  }
+  ctx.drawImage(draw.base,0,0);
+  const w = canvas.width, h = canvas.height, u = Math.max(2, w/450);
+  // pupils (so you can see the app found your eyes)
+  [468,473].forEach(i=>{
+    ctx.beginPath(); ctx.arc(shot.lm[i].x*w, shot.lm[i].y*h, u*2.2, 0, 7);
+    ctx.fillStyle = '#c77dff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.stroke();
+  });
+  if(pts.length === 2){
+    ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y); ctx.lineTo(pts[1].x,pts[1].y);
+    ctx.lineWidth = u; ctx.strokeStyle = '#ffd166'; ctx.stroke();
+  }
+  pts.forEach((p,i)=>{
+    ctx.beginPath(); ctx.arc(p.x,p.y,u*3,0,7); ctx.fillStyle = '#ffd166'; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(0,0,0,0.8)'; ctx.stroke();
+  });
+}
+
+// ---- result ----------------------------------------------------------------------
+function cardResult(cardPx, pupilPx){      // pure maths: card width -> mm per pixel -> pupil distance in mm
+  const mmPerPx = CARD_MM / cardPx;
+  return { mmPerPx, pdMm: pupilPx * mmPerPx };
+}
+function showResult(){
+  const w = shot.w, h = shot.h;
+  const cardPx = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y);
+  const pupilPx = lmd(shot.lm, 468, 473, w, h);
+  const r = cardResult(cardPx, pupilPx);
+  const pct = v => { const d = (v - r.pdMm) / r.pdMm * 100; return (d>=0?'+':'') + d.toFixed(0) + '%'; };
+  const iris = shot.irisPd;
+
+  let warn = '';
+  if(cardPx < w*0.12) warn = 'The card looks very small in the photo. Check that you clicked the two ends of its long edge.';
+  else if(r.pdMm < 50 || r.pdMm > 75) warn = 'That pupil distance is unusual. Check the two ends of the card’s long edge, and that the card was flat and facing the camera.';
+
+  $('ccResult').style.display = '';
+  $('ccResult').innerHTML =
+    '<div style="font-size:13px;"><strong>Your pupil distance (from the card)</strong></div>'+
+    '<div class="cc-big">'+r.pdMm.toFixed(1)+' mm</div>'+
+    (warn ? '<div class="cc-note cc-warn">'+warn+'</div>' : '')+
+    '<div class="cc-note">Enter <b style="color:var(--ink)">'+r.pdMm.toFixed(1)+'</b> in the main app under “Know your exact pupil distance?”. Every cm value there is then based on this real scale.</div>'+
+    '<table class="cc-table"><thead><tr><th>Source</th><th>Pupil distance</th><th>Off by</th></tr></thead><tbody>'+
+      '<tr><td>Card (this page)</td><td>'+r.pdMm.toFixed(1)+' mm</td><td class="dim">—</td></tr>'+
+      '<tr><td>Typical adult (the app’s default)</td><td>'+DEFAULT_PD+'.0 mm</td><td class="dim">'+pct(DEFAULT_PD)+'</td></tr>'+
+      '<tr><td>Iris estimate (the app’s camera method)</td><td>'+(iris ? iris.toFixed(1)+' mm' : 'not usable in this photo')+'</td><td class="dim">'+(iris ? pct(iris) : '—')+'</td></tr>'+
+    '</tbody></table>'+
+    (iris ? '<div class="cc-note" style="color:var(--ink);">Iris correction factor for this person: <b style="color:var(--brass);">'+(r.pdMm/iris).toFixed(3)+'</b> (card PD ÷ iris estimate). Note it down. If several different people give similar factors, the app can use the iris scan directly with that one correction.</div>' : '')+
+    (iris ? '<div class="cc-note">To make the main app\u2019s own scan agree with this card measurement, set <b style="color:var(--ink)">IRIS_MM = '+(IRIS_MM * r.pdMm / iris).toFixed(1)+'</b> in <code>scanner.js</code> (it is '+IRIS_MM.toFixed(1)+' now). Do this with several people and use the average, since one photo can be off by a few percent.</div>' : '')+
+    '<div class="cc-note">Card width in the photo: '+cardPx.toFixed(0)+' px &nbsp;·&nbsp; scale: '+r.mmPerPx.toFixed(3)+' mm per pixel &nbsp;·&nbsp; pupils measured: '+pupilPx.toFixed(0)+' px apart.</div>'+
+    '<div class="cc-actions"><a class="btn" href="index.html">Back to the app</a></div>';
+}
+</script>
+</body>
+</html>

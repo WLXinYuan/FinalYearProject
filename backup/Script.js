@@ -19,6 +19,11 @@
       {key:'eyeR',     text:'the center of your RIGHT eye (right side of frame)'}
     ],
     metrics: null,
+    asym: null,
+    ranked: null,         // ranked frame list (see rankFrames)
+    prefGoal: null,       // 'Classic' | 'Bold' | 'Minimal' | 'Trendy' | null
+    prefMaxPrice: null,   // number | null
+    scanSamples: null,    // per-frame point sets from an auto scan (for averaging / uncertainty)
     shape: null,
     selectedStyle: null,
     selectedColor: '#1b1b1b',
@@ -27,6 +32,7 @@
     previewScale: 1,
     userPDmm: null,
     scanPDmm: null,        // PD in mm measured from the iris during an auto scan
+    scanLight: null,       // main lighting problem during an auto scan: 'dark' | 'glare' | 'backlit' | 'uneven' | null
     crop: null,          // {x,y,w,h} in crop-display pixel coords
     cropNaturalW: 0,
     cropNaturalH: 0
@@ -341,6 +347,8 @@
   let calIndex = 0;
   function goToCalibrate(){
     state.points = {};
+    state.scanSamples = null;      // hand-placed points have no per-frame data
+    state.scanLight = null;        // no lighting check for photos / manual points
     calIndex = 0;
     showScreen('calibrate', 3, 'STAGE 03 / CALIBRATE');
     setupCalCanvas();
@@ -447,32 +455,308 @@
     const foreheadToCheek = m.foreheadWidth / m.cheekboneWidth;
 
     if (foreheadToCheek > 1.08 && jawToCheek < 0.88) return 'Heart';
+    // Scanner landmarks put the forehead points (temples) narrower than a real forehead, so forehead/cheekbone rarely
+    // passes 1.08. Second route to Heart: forehead about as wide as the cheekbones and the jaw clearly narrower than the forehead.
+    // The 0.95 and 0.78 limits are my own, tuned on one scan (0.98 / 0.745), not from a paper, so treat them as provisional.
+    if (foreheadToCheek >= 0.95 && m.jawWidth / m.foreheadWidth <= 0.78) return 'Heart';
     if (foreheadToCheek < 0.90 && jawToCheek < 0.90) return 'Diamond';
     if (jawToCheek > 1.05 && foreheadToCheek < 0.95) return 'Triangle';
-    if (ratioLW > 1.35) return 'Oblong';
+    // Oblong vs Oval (same idea as the Omni face-shape calculator, which the Omni page itself describes only in words):
+    // both are longer than wide, but Oblong has the jaw about as wide as the forehead (a "rectangle"), while Oval has
+    // a jaw narrower than the forehead (it tapers). The 0.90 cut-off for "about as wide" is my assumption, not from a source.
+    const jawToForehead = m.jawWidth / m.foreheadWidth;
+    if (ratioLW > 1.35 && jawToForehead >= 0.90) return 'Oblong';
     if (jawToCheek > 0.93 && foreheadToCheek > 0.93 && ratioLW < 1.15) return 'Square';
-    if (ratioLW < 1.05 && jawToCheek < 0.93) return 'Round';
+    // Round upper length raised from 1.05 to 1.18 to match the lightweight landmark paper (Round ~1.00-1.18, same landmarks).
+    if (ratioLW < 1.18 && jawToCheek < 0.93) return 'Round';
     return 'Oval';
+  }
+
+  // ---------- asymmetry ----------
+  // Pose-tolerant: all points are measured relative to the chin->hairline midline,
+  // so in-plane head roll cancels out. Sides are "left/right of the photo", matching the click prompts.
+  function computeAsymmetry(pts){
+    let c, ux, uy;
+    if(pts.mid){                          // camera scan: line fitted through the nose/forehead landmarks
+      c = { x: pts.mid.x, y: pts.mid.y }; ux = pts.mid.dx; uy = pts.mid.dy;
+    } else {                              // manual points: chin -> hairline
+      c = pts.chin;
+      ux = pts.hairline.x - c.x; uy = pts.hairline.y - c.y;
+      const len = Math.hypot(ux, uy) || 1;
+      ux /= len; uy /= len;               // unit vector pointing "up" the face
+    }
+    const vx = -uy, vy = ux;              // perpendicular, pointing to the photo's right
+    const along  = p => (p.x-c.x)*ux + (p.y-c.y)*uy;   // height above chin
+    const across = p => (p.x-c.x)*vx + (p.y-c.y)*vy;   // offset from midline (+ = photo right)
+
+    const faceW = dist(pts.cheekL, pts.cheekR) || 1;
+    const pairs = [
+      ['Eyes',        pts.eyeL,    pts.eyeR],
+      ['Temples',     pts.templeL, pts.templeR],
+      ['Cheekbones',  pts.cheekL,  pts.cheekR],
+      ['Jaw corners', pts.jawL,    pts.jawR]
+    ];
+
+    const rows = pairs.map(([name, L, R])=>{
+      const heightPct = (along(R) - along(L)) / faceW * 100;            // + = right of photo sits higher
+      const halfL = -across(L), halfR = across(R);
+      const widthRaw  = (halfR - halfL) / ((halfL + halfR) || 1) * 100; // + = right half is wider
+      return { name, heightPct, widthRaw };
+    });
+
+    // Head turn (yaw) makes every pair look wider on the same side by a similar amount; real
+    // asymmetry doesn't. So take the median shift across the 4 pairs as "head turn", subtract it,
+    // and treat only what is left as asymmetry.
+    const sorted = rows.map(r => r.widthRaw).sort((a,b) => a-b);
+    const turnPct = (sorted[1] + sorted[2]) / 2;
+    rows.forEach(r => { r.widthPct = r.widthRaw - turnPct; });
+    const turned = Math.abs(turnPct) >= 5;   // hypothesis threshold; tune with real data
+
+    // Use the LARGEST single difference, not the average: one clearly uneven feature (e.g. one eye
+    // lower) must not get diluted by three level ones.
+    const heightScore = Math.max(...rows.map(r=>Math.abs(r.heightPct)));
+    const widthScore  = Math.max(...rows.map(r=>Math.abs(r.widthPct)));
+
+    // Thresholds are design hypotheses (click noise is ~1-2%); tune them against real data.
+    // Width is held to a looser bar because head yaw also shifts it and 2D can't correct yaw.
+    const grade = (v, lo, hi) => v < lo ? 0 : v < hi ? 1 : 2;
+    const g = Math.max(grade(heightScore, 3, 6), grade(widthScore, 5, 10));
+    const level = ['Minimal', 'Slight', 'Noticeable'][g];
+
+    return { rows, heightScore, widthScore, level, grade: g, turnPct, turned };
+  }
+
+  // Runs the asymmetry calculation on every captured frame and reports how much it wobbles.
+  function asymmetryWithSpread(points, samples){
+    const base = computeAsymmetry(points);
+    if(!samples || samples.length < 10) return base;
+    const med = a => { const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2 ? s[m] : (s[m-1]+s[m])/2; };
+    const robustSd = a => { const m = med(a); return 1.4826 * med(a.map(x => Math.abs(x-m))); };   // outlier-resistant SD
+    const per = samples.map(computeAsymmetry);
+    base.rows.forEach((r,i)=>{
+      r.heightSd = robustSd(per.map(p => p.rows[i].heightPct));
+      r.widthSd  = robustSd(per.map(p => p.rows[i].widthPct));
+    });
+    const sds = base.rows.flatMap(r => [r.heightSd, r.widthSd]);
+    base.frames = samples.length;
+    base.sd = sds.reduce((a,b)=>a+b,0) / sds.length;
+    base.stability = base.sd < 0.5 ? 'Stable' : base.sd < 1.0 ? 'Moderate' : 'Unstable';
+    return base;
   }
 
   function computeAndShowResults(){
     const m = computeMetrics(state.points);
     state.metrics = m;
-    state.shape = classifyShape(m);
+    state.measuredShape = classifyShape(m);
+    state.shape = state.measuredShape;     // the AI model may change this once it has answered (fuseWithModel)
+    state.asym = asymmetryWithSpread(state.points, state.scanSamples);
     renderResults();
+    if(window.__fypModelCheck) window.__fypModelCheck(state.photoCanvas, state.points, state.measuredShape, fuseWithModel);
     showScreen('results', 4, 'STAGE 04 / RESULTS');
     if(state.source === 'camera') startLive();   // uploads keep the still-photo preview
+  }
+
+  // Face shape = AI model + measurements.
+  //  - Heart, Diamond, Oblong and Triangle: taken from the measurements when they flag one of these.
+  //  - Otherwise the AI model chooses between Oval, Round and Square (its highest-scoring of those three).
+  //  - If the model is unavailable the measurements decide, as before.
+  // Triangle is in the measurement list only because the model has no such class (my addition).
+  const MEASURE_DECIDES = ['Heart', 'Diamond', 'Oblong', 'Triangle'];
+  const MODEL_DECIDES   = ['Oval', 'Round', 'Square'];
+  function fuseWithModel(ranked){
+    if(!state.metrics || !state.measuredShape) return {shape: state.shape, why: 'measurements'};
+    let shape = state.measuredShape, why = 'measurements';
+    if(!MEASURE_DECIDES.includes(shape)){
+      const best = ranked.find(r => MODEL_DECIDES.includes(r.name));
+      if(best){ shape = best.name; why = 'model'; }
+    }
+    state.shapeSource = why;
+    if(shape !== state.shape && RECS[shape]){ state.shape = shape; renderResults(); }
+    return {shape: state.shape, why: why};
   }
 
   document.getElementById('btnRecalibrate').addEventListener('click', goToCalibrate);
   document.getElementById('btnStartOver').addEventListener('click', ()=>{
     stopCamera();
-    state.points = {}; state.metrics=null; state.shape=null; state.selectedStyle=null; state.userPDmm=null; state.scanPDmm=null;
+    state.points = {}; state.metrics=null; state.asym=null; state.scanSamples=null; state.shape=null; state.measuredShape=null; state.selectedStyle=null; state.userPDmm=null; state.scanPDmm=null; state.scanLight=null;
     const pdInput = document.getElementById('pdInput');
     if(pdInput) pdInput.value = '';
     const pdWrap = document.getElementById('pdInputWrap');
     if(pdWrap) pdWrap.style.display = 'none';
     showScreen('start', 1, 'STAGE 01 / INPUT');
+  });
+
+  // ---------- frame catalogue + ranking ----------
+  // ILLUSTRATIVE catalogue: invented frames for prototyping, NOT real products or real specifications.
+  // Replace with licensed/real data later (30-50+ frames). All sizes in mm.
+  //   style  -> one of STYLES (also selects the try-on drawing)
+  //   frontMm -> total front width, lensMm -> lens width, bridgeMm -> bridge width
+  const FRAMES = [
+    {id:'F001', name:'Round 130',    style:'Round',    frontMm:130, lensMm:46, bridgeMm:20, pads:true,  price:79,  tags:['Minimal','Classic']},
+    {id:'F002', name:'Round 136',    style:'Round',    frontMm:136, lensMm:49, bridgeMm:20, pads:true,  price:129, tags:['Classic','Trendy']},
+    {id:'F003', name:'Round 142',    style:'Round',    frontMm:142, lensMm:52, bridgeMm:19, pads:false, price:159, tags:['Bold']},
+    {id:'F004', name:'Square 134',   style:'Square',   frontMm:134, lensMm:50, bridgeMm:18, pads:false, price:89,  tags:['Classic','Bold']},
+    {id:'F005', name:'Square 138',   style:'Square',   frontMm:138, lensMm:51, bridgeMm:18, pads:true,  price:169, tags:['Minimal']},
+    {id:'F006', name:'Square 140',   style:'Square',   frontMm:140, lensMm:53, bridgeMm:17, pads:true,  price:139, tags:['Bold']},
+    {id:'F007', name:'Square 146',   style:'Square',   frontMm:146, lensMm:55, bridgeMm:18, pads:false, price:119, tags:['Classic']},
+    {id:'F008', name:'Cat-Eye 132',  style:'Cat-Eye',  frontMm:132, lensMm:50, bridgeMm:17, pads:true,  price:99,  tags:['Trendy','Bold']},
+    {id:'F009', name:'Cat-Eye 138',  style:'Cat-Eye',  frontMm:138, lensMm:52, bridgeMm:16, pads:true,  price:149, tags:['Trendy']},
+    {id:'F010', name:'Cat-Eye 144',  style:'Cat-Eye',  frontMm:144, lensMm:54, bridgeMm:17, pads:false, price:179, tags:['Bold','Trendy']},
+    {id:'F011', name:'Aviator 136',  style:'Aviator',  frontMm:136, lensMm:55, bridgeMm:16, pads:true,  price:109, tags:['Classic']},
+    {id:'F012', name:'Aviator 142',  style:'Aviator',  frontMm:142, lensMm:58, bridgeMm:15, pads:true,  price:159, tags:['Classic','Minimal']},
+    {id:'F013', name:'Aviator 148',  style:'Aviator',  frontMm:148, lensMm:60, bridgeMm:15, pads:false, price:199, tags:['Bold']},
+    {id:'F014', name:'Oval 130',     style:'Oval',     frontMm:130, lensMm:47, bridgeMm:19, pads:true,  price:69,  tags:['Minimal','Classic']},
+    {id:'F015', name:'Oval 134',     style:'Oval',     frontMm:134, lensMm:49, bridgeMm:19, pads:false, price:149, tags:['Trendy']},
+    {id:'F016', name:'Oval 136',     style:'Oval',     frontMm:136, lensMm:50, bridgeMm:18, pads:true,  price:119, tags:['Minimal']},
+    {id:'F017', name:'Oval 142',     style:'Oval',     frontMm:142, lensMm:52, bridgeMm:18, pads:false, price:129, tags:['Classic']},
+    {id:'F018', name:'Browline 134', style:'Browline', frontMm:134, lensMm:50, bridgeMm:19, pads:false, price:89,  tags:['Classic']},
+    {id:'F019', name:'Browline 140', style:'Browline', frontMm:140, lensMm:52, bridgeMm:18, pads:true,  price:139, tags:['Classic','Trendy']},
+    {id:'F020', name:'Browline 146', style:'Browline', frontMm:146, lensMm:54, bridgeMm:18, pads:false, price:189, tags:['Bold']},
+    {id:'F021', name:'Round 126',    style:'Round',    frontMm:126, lensMm:44, bridgeMm:20, pads:true,  price:89,  tags:['Minimal']},
+    {id:'F022', name:'Square 130',   style:'Square',   frontMm:130, lensMm:48, bridgeMm:18, pads:true,  price:99,  tags:['Minimal','Classic']},
+    {id:'F023', name:'Oval 146',     style:'Oval',     frontMm:146, lensMm:54, bridgeMm:18, pads:true,  price:159, tags:['Bold']}
+  ];
+  const GOALS = ['Classic','Bold','Minimal','Trendy'];
+  // Design hypotheses from the project plan: S = 0.30P + 0.25F + 0.20A + 0.15U + 0.10B, each subscore 0-100.
+  const WEIGHTS = { P:0.30, F:0.25, A:0.20, U:0.15, B:0.10 };
+
+  // ONE place that decides which pupil distance (PD) is used as the ruler. Both the measurement grid
+  // and the frame ranking call this, so they can never disagree.
+  //   1) PD the user typed in                      -> used as-is (most accurate)
+  //   2) camera-scan iris estimate                 -> blended 50/50 with the 63 mm average, so one noisy
+  //                                                   iris reading cannot shrink or stretch the whole face
+  //   3) nothing else                              -> 63 mm average (flagged as an estimate)
+  // Weight of the PD measured from your own scan (the iris method in scanner.js) when you have not typed a PD:
+  //   1 = use the scan's PD as is,  0 = ignore it and use 63 mm,  0.5 = average the two.
+  // In early tests four different people all read ~54 mm (real adult PD is ~63), so the iris method may read low.
+  // To correct that, measure yourself on calibrate.html (credit card) and set IRIS_MM in scanner.js as it suggests.
+  const IRIS_BLEND = 1;
+  const PD_WARN_LO = 56, PD_WARN_HI = 72;
+  function getPD(){
+    const real = state.userPDmm != null && isFinite(state.userPDmm) && state.userPDmm > 0;
+    if(real) return { pdMm: state.userPDmm, source:'entered', warn:null };
+    if(IRIS_BLEND > 0 && state.scanPDmm != null){
+      const iris = state.scanPDmm;
+      const pdMm = IRIS_BLEND * iris + (1 - IRIS_BLEND) * DEFAULT_PD_MM;
+      const warn = (iris < PD_WARN_LO || iris > PD_WARN_HI)
+        ? 'The pupil distance measured from your scan is '+iris.toFixed(1)+' mm, which is unusual and may be too '+(iris < 63 ? 'low' : 'high')+'. Enter your real PD, or measure it with the credit-card page (calibrate.html).'
+        : null;
+      return { pdMm, source:'scan', iris, warn };
+    }
+    return { pdMm: DEFAULT_PD_MM, source:'average', warn:null };
+  }
+  function pdSourceText(p){
+    return p.source === 'entered' ? 'the pupil distance you entered'
+         : p.source === 'scan'    ? 'the pupil distance measured from your own scan ('+p.iris.toFixed(1)+' mm, from your iris width)'
+         : 'the typical adult pupil distance (63 mm)';
+  }
+
+  // Millimetres-per-pixel for this photo.
+  function getScale(){
+    const p = getPD();
+    return { pdMm: p.pdMm, mmPerPx: p.pdMm / state.metrics.ipd, source: p.source };
+  }
+
+  function scoreFrame(f, ctx){
+    // P: how well the frame style suits the face shape (from the RECS table).
+    const list = RECS[state.shape].frames.map(resolveStyleName);
+    const idx = list.indexOf(f.style);
+    let P;
+    if(idx < 0) P = 45;
+    else if(list.length >= 5) P = 90;           // e.g. Oval: "almost anything works", so order carries no meaning
+    else P = 100 - idx * 8;                      // otherwise earlier in the list = better match
+
+    // F: estimated geometric fit. Width: frame front vs cheekbone width (+-3% free, 0 at +-15%).
+    // Pupil alignment: lens centre distance (lens + bridge) vs PD (about 4 mm under to 9 mm over is normal).
+    const ratio = f.frontMm / ctx.cheekMm;
+    const widthFit = 100 - Math.max(0, Math.abs(ratio - 1) - 0.03) / 0.12 * 100;
+    const pdDiff = (f.lensMm + f.bridgeMm) - ctx.pdMm;
+    const pdFit = 100 - Math.max(0, pdDiff - 9, -4 - pdDiff) / 8 * 100;
+    const F = clamp(0.6 * widthFit + 0.4 * pdFit, 0, 100);
+
+    // A: adjustability. Adjustable nose pads matter more as left/right asymmetry grows.
+    const A = (f.pads ? [80, 90, 100] : [75, 50, 25])[ctx.grade];
+
+    // U: styling goal (neutral 70 when the person has not chosen one).
+    const U = state.prefGoal ? (f.tags.indexOf(state.prefGoal) >= 0 ? 100 : 40) : 70;
+
+    // B: budget. Frames over a chosen budget are filtered out in rankFrames(), so everything that
+    // reaches the list is within budget and earns the full 100 (it only matters if you later make it soft).
+    const B = 100;
+
+    const sub = { P: clamp(P,0,100), F, A, U, B };
+    const score = WEIGHTS.P*sub.P + WEIGHTS.F*sub.F + WEIGHTS.A*sub.A + WEIGHTS.U*sub.U + WEIGHTS.B*sub.B;
+    // `ev` keeps the raw evidence so the explanation step can quote exactly what drove the score.
+    return { frame:f, score, sub, ev:{ ratio, pdDiff, cheekMm:ctx.cheekMm, grade:ctx.grade, scale:ctx.scale } };
+  }
+
+  function rankFrames(){
+    const sc = getScale();
+    const ctx = {
+      cheekMm: state.metrics.cheekboneWidth * sc.mmPerPx,
+      pdMm: sc.pdMm,
+      grade: state.asym ? state.asym.grade : 0,
+      scale: sc.source
+    };
+    return FRAMES
+      .filter(f => state.prefMaxPrice == null || f.price <= state.prefMaxPrice)   // budget is a hard limit
+      .map(f => scoreFrame(f, ctx))
+      .sort((a,b) => b.score - a.score);
+  }
+
+  function renderRecommendations(){
+    if(!state.metrics || !state.shape) return;
+    const ranked = rankFrames();
+    state.ranked = ranked;
+    const labels = { P:'Proportions', F:'Fit', A:'Adjustability', U:'Style', B:'Budget' };
+
+    document.getElementById('recList').innerHTML = !ranked.length
+      ? '<div class="rec-note">No frames in the sample catalogue are within that budget.</div>'
+      : ranked.slice(0,5).map((r,i)=>{
+      const f = r.frame;
+      const bars = Object.keys(labels).map(k =>
+        '<div class="rec-sub"><span>'+labels[k]+'</span><div class="rec-bar"><i style="width:'+r.sub[k].toFixed(0)+'%"></i></div><b>'+r.sub[k].toFixed(0)+'</b></div>'
+      ).join('');
+      return '<div class="rec-card'+(i===0?' top':'')+'">'+
+        '<div class="rec-rank">'+(i+1)+'</div>'+
+        '<div class="rec-main">'+
+          '<div class="rec-title"><strong>'+f.name+'</strong> <span class="rec-meta">'+f.style+' \u00b7 '+f.frontMm+' mm wide \u00b7 $'+f.price+'</span></div>'+
+          '<div class="rec-tags">'+(f.pads ? '<em class="yes">Adjustable nose pads</em>' : '<em>Fixed nose pads</em>')+f.tags.map(t=>'<em>'+t+'</em>').join('')+'</div>'+
+          '<div class="rec-subs">'+bars+'</div>'+
+        '</div>'+
+        '<div class="rec-side"><div class="rec-score">'+r.score.toFixed(0)+'<small>/100</small></div>'+
+          '<button type="button" class="btn rec-try" data-style="'+f.style+'">Try on</button></div>'+
+      '</div>';
+    }).join('');
+
+    document.querySelectorAll('#recList .rec-try').forEach(btn=>{
+      btn.addEventListener('click', ()=>{
+        state.selectedStyle = btn.getAttribute('data-style');
+        document.querySelectorAll('#styleGallery .style-card').forEach(card=>{
+          card.classList.toggle('active', card.querySelector('.label').textContent === state.selectedStyle);
+        });
+        drawPreview();
+        const stage = document.getElementById('previewStage');
+        if(stage && stage.scrollIntoView) stage.scrollIntoView({ behavior:'smooth', block:'center' });
+      });
+    });
+
+    const sc = getScale();
+    const cheekCm = (state.metrics.cheekboneWidth * sc.mmPerPx / 10).toFixed(1);
+    const fitNote = 'Fit scores use a pupil distance of '+sc.pdMm.toFixed(1)+' mm ('+pdSourceText(getPD())+') and an estimated cheekbone width of '+cheekCm+' cm.'+
+      (sc.source === 'entered' ? '' : ' Enter your real PD above for better size matching.');
+    const a = state.asym;
+    const asymNote = a ? ' Adjustability is weighted by your symmetry level ('+a.level+').' : '';
+    document.getElementById('recNote').textContent = fitNote + asymNote;
+  }
+
+  document.getElementById('recGoal').addEventListener('change', e=>{
+    state.prefGoal = e.target.value || null;
+    renderRecommendations();
+  });
+  document.getElementById('recBudget').addEventListener('change', e=>{
+    state.prefMaxPrice = e.target.value ? parseFloat(e.target.value) : null;
+    renderRecommendations();
   });
 
   // ---------- results rendering ----------
@@ -481,13 +765,8 @@
   function renderMeasurementGrid(){
     const m = state.metrics;
     const grid = document.getElementById('measureGrid');
-    const usingReal = state.userPDmm != null && isFinite(state.userPDmm) && state.userPDmm > 0;
-    // Pupil distance in pixels comes straight from points 9 & 10 (eyeL/eyeR).
-    // We only need a real-world mm value to turn that pixel measurement into cm:
-    // use the customer's entered PD if they gave one, otherwise the population
-    // average — no need to ask by default.
-    const usingScan = !usingReal && state.scanPDmm != null;
-    const pdMm = usingReal ? state.userPDmm : (usingScan ? state.scanPDmm : DEFAULT_PD_MM);
+    const pd = getPD();
+    const pdMm = pd.pdMm;
     const mmPerPx = pdMm / m.ipd;
 
     function toCm(px){ return ((px*mmPerPx)/10).toFixed(1)+' cm'; }
@@ -497,14 +776,21 @@
       ['Forehead width', toCm(m.foreheadWidth)],
       ['Cheekbone width', toCm(m.cheekboneWidth)],
       ['Jaw width', toCm(m.jawWidth)],
-      ['Pupil distance (PD)', pdMm.toFixed(1)+' mm'+(usingReal?'':(usingScan?'':' (est.)'))]
+      ['Pupil distance (PD)', pdMm.toFixed(1)+' mm'+(pd.source==='entered' ? '' : ' (est.)')]
     ].map(([k,v])=>'<div class="measure-cell"><div class="k">'+k+'</div><div class="v">'+v+'</div></div>').join('');
+
+    const info = document.getElementById('pdSource');
+    if(info){
+      info.textContent = 'Sizes in cm use ' + pdSourceText(pd) + '.' + (pd.warn ? ' ' + pd.warn : '');
+      info.classList.toggle('warn', !!pd.warn);
+    }
   }
 
   document.getElementById('pdInput').addEventListener('input', (e)=>{
     const val = parseFloat(e.target.value);
     state.userPDmm = (e.target.value.trim() !== '' && isFinite(val) && val > 0) ? val : null;
     renderMeasurementGrid();
+    renderRecommendations();
   });
 
   // The real-PD input is collapsed by default — most customers never need it,
@@ -520,15 +806,108 @@
     state.userPDmm = null;
     document.getElementById('pdInputWrap').style.display = 'none';
     renderMeasurementGrid();
+    renderRecommendations();
   });
+
+  // "Retake" button inside the asymmetry panel: go back to a fresh camera scan (or the photo picker for uploads).
+  document.getElementById('asymRetake').addEventListener('click', ()=>{
+    const wasCamera = (state.source === 'camera');
+    document.getElementById('btnStartOver').click();   // stops the camera, clears results, shows the start screen
+    if(wasCamera) startCamera();                       // then reopen the camera (errors show on the start screen)
+  });
+
+  function renderAsymmetry(){
+    const a = state.asym;
+    if(!a) return;
+    const side  = v => Math.abs(v) < 0.5 ? 'level' : (v > 0 ? 'right of photo higher' : 'left of photo higher');
+    const sideW = v => Math.abs(v) < 0.5 ? 'even'  : (v > 0 ? 'right half wider'      : 'left half wider');
+    const bar = v => Math.min(100, Math.abs(v) / 10 * 100).toFixed(0);
+    const pm  = sd => (sd == null) ? '' : ' \u00b1'+sd.toFixed(1);
+
+    const lvl = document.getElementById('asymLevel');
+    lvl.textContent = a.level;
+    lvl.dataset.grade = a.grade;
+    // Retake prompt: shown when the head was turned or the frames were too unsteady to trust.
+    const turnEl = document.getElementById('asymTurn');
+    const unstable = a.stability === 'Unstable';
+    // Lighting problem recorded during the camera scan (scanner.js). Shadows on one side move the detected
+    // edge points, so uneven light in particular can show up here as false asymmetry.
+    const LIGHT_MSG = {
+      dark:    'The scan was taken in quite dark conditions, so the points may be less precise.',
+      glare:   'There was strong glare on your face during the scan, which can hide the face edges.',
+      backlit: 'There was bright light behind you during the scan, which leaves your face in shadow.',
+      uneven:  'One side of your face was lit more than the other during the scan. Shadows can shift the detected points and look like asymmetry.'
+    };
+    const lightMsg = LIGHT_MSG[state.scanLight] || null;
+    if(a.turned || unstable || lightMsg){
+      const msgs = [];
+      if(a.turned) msgs.push('Your head looks slightly turned in this photo (the '+(a.turnPct > 0 ? 'right' : 'left')+
+        ' half of the photo looks '+Math.abs(a.turnPct).toFixed(1)+'% wider overall). Width readings below are corrected for that, '+
+        'but for the best accuracy retake the photo facing the camera straight on.');
+      if(unstable) msgs.push('The readings fluctuated between camera frames, so they are less reliable. Try again in even lighting and hold very still.');
+      if(lightMsg) msgs.push(lightMsg + ' For a more reliable reading, retake it facing a window or lamp.');
+      document.getElementById('asymTurnMsg').textContent = msgs.join(' ');
+      document.getElementById('asymRetake').textContent = (state.source === 'camera') ? 'Retake with camera \u203a' : 'Choose another photo \u203a';
+      turnEl.style.display = '';
+    } else {
+      turnEl.style.display = 'none';
+    }
+    document.getElementById('asymRows').innerHTML = a.rows.map(r =>
+      '<div class="asym-row"><div class="asym-name">'+r.name+'</div>'+
+      '<div class="asym-cell"><div class="asym-bar"><i style="width:'+bar(r.heightPct)+'%"></i></div>'+
+      '<span>Height '+Math.abs(r.heightPct).toFixed(1)+'%'+pm(r.heightSd)+' \u00b7 '+side(r.heightPct)+'</span></div>'+
+      '<div class="asym-cell"><div class="asym-bar"><i style="width:'+bar(r.widthPct)+'%"></i></div>'+
+      '<span>Width '+Math.abs(r.widthPct).toFixed(1)+'%'+pm(r.widthSd)+' \u00b7 '+sideW(r.widthPct)+'</span></div></div>'
+    ).join('');
+
+    const notes = [
+      'Minimal: your left and right sides are very close \u2014 most frames will sit evenly.',
+      'Slight: a small left/right difference. Frames with adjustable nose pads give extra fitting flexibility.',
+      'Noticeable: a clear left/right difference in this photo. Adjustable nose pads and an in-person fitting are worth prioritising.'
+    ];
+    let stab = '';
+    if(a.frames){
+      stab = ' Averaged over '+a.frames+' camera frames \u2014 stability: '+a.stability+' (typical \u00b1'+a.sd.toFixed(1)+'%).';
+    }
+    document.getElementById('asymNote').textContent = notes[a.grade] + stab +
+      ' This is a fitting indicator from one photo, not a medical assessment.';
+  }
 
   function renderResults(){
     const m = state.metrics;
     renderMeasurementGrid();
+    renderAsymmetry();
+    renderRecommendations();
 
     document.getElementById('shapeName').textContent = state.shape;
     const rec = RECS[state.shape];
     document.getElementById('shapeNote').textContent = rec.note + ' Best-fit styles: ' + rec.frames.join(', ') + '.';
+
+    // Show the three ratios the shape is decided from, so thresholds can be checked against real data.
+    // Ratios are scale-free: PD does not matter.
+    const rLW = m.faceLength / m.cheekboneWidth, rFH = m.foreheadWidth / m.cheekboneWidth, rJ = m.jawWidth / m.cheekboneWidth;
+    const rJF = m.jawWidth / m.foreheadWidth;
+    const near = (state.measuredShape === 'Oblong' && rLW < 1.40) ? ' Borderline: close to Oval.'
+               : (state.measuredShape === 'Oval'   && rLW > 1.35) ? ' Long face, but the jaw is narrower than the forehead, so it counts as Oval rather than Oblong.'
+               : (state.measuredShape === 'Oval'   && rLW > 1.30) ? ' Borderline: close to Oblong.'
+               : (state.measuredShape === 'Oval'   && rLW < 1.25) ? ' Borderline: close to Round.' : '';
+    document.getElementById('shapeRatios').textContent =
+      'Length \u00f7 cheekbone '+rLW.toFixed(2)+'  \u00b7  forehead \u00f7 cheekbone '+rFH.toFixed(2)+'  \u00b7  jaw \u00f7 cheekbone '+rJ.toFixed(2)+'  \u00b7  jaw \u00f7 forehead '+rJF.toFixed(2)+
+      near;
+
+    // Sanity check: ratios far outside what a real face gives usually mean a point was clicked in the wrong place.
+    // The ranges are my own wide limits (a real face, scanned or clicked, should sit well inside them), not from a paper.
+    const odd = [];
+    if(rJ  < 0.60 || rJ  > 1.15) odd.push('jaw width');
+    if(rFH < 0.60 || rFH > 1.30) odd.push('forehead width');
+    if(rLW < 0.90 || rLW > 1.90) odd.push('face length');
+    const ratioEl = document.getElementById('shapeRatios');
+    if(odd.length){
+      ratioEl.textContent += '  Some measurements look unusual ('+odd.join(', ')+'), so this face shape may be wrong. Check that each point sits on the right spot (cheekbones at the widest part of the face, jaw corners at the angle of the jaw), then press Recalibrate points.';
+      ratioEl.style.color = '#e0b46a';
+    } else {
+      ratioEl.style.color = '';
+    }
 
     const colorRow = document.getElementById('colorRow');
     colorRow.innerHTML = '';
@@ -569,6 +948,7 @@
 
     fitPreviewToPhoto();
     drawPreview();
+    document.dispatchEvent(new Event('fyp:results'));   // lets eval.js reset its form for the new scan
   }
 
   function renderColorActive(){
@@ -908,12 +1288,27 @@
     drawGlasses(ctx, style, cx, cy, totalWidth, color, true);
   }
 
+  // Read-only summary of the current result, used by eval.js (research mode).
+  window.__fypSnapshot = function(){
+    if(!state.metrics || !state.shape) return null;
+    const m = state.metrics, a = state.asym || {};
+    return {
+      source: state.source, shape: state.shape,
+      lw: m.faceLength / m.cheekboneWidth, fh: m.foreheadWidth / m.cheekboneWidth, jw: m.jawWidth / m.cheekboneWidth,
+      asymLevel: a.level || '', heightScore: a.heightScore, widthScore: a.widthScore, turnPct: a.turnPct,
+      frames: a.frames || 0, stability: a.stability || '', pdSource: getPD().source,
+      topFrame: (state.ranked && state.ranked[0]) ? state.ranked[0].frame.name : ''
+    };
+  };
+
   // Called by scanner.js when an automatic face scan succeeds.
   // Points are already in photoCanvas pixel coordinates, in the same 10-key shape as manual calibration.
   window.__fypAcceptScan = function(canvas, pts, extra){
     state.scanPDmm = (extra && extra.pdMm) || null;
     state.photoCanvas = canvas;
     state.points = pts;
+    state.scanSamples = (extra && extra.samples) || null;
+    state.scanLight = (extra && extra.light) || null;
     if(!(extra && extra.live && state.stream)) stopCamera();   // live camera scan keeps the stream open
     computeAndShowResults();
   };
@@ -1143,4 +1538,4 @@
   window.addEventListener('resize', onViewportResize);
   window.addEventListener('orientationchange', onViewportResize);
 
-})();
+})();
