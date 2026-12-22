@@ -19,6 +19,11 @@
   .cc-actions{ display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
   #ccCanvas{ cursor:crosshair; touch-action:none; max-width:100%; }
   a.btn{ text-decoration:none; display:inline-block; }
+  /* Developer details: collapsed by default so users only see their PD; open it to see the iris comparison */
+  .cc-dev{ margin-top:16px; border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+  .cc-dev summary{ cursor:pointer; font-family:var(--mono); font-size:10.5px; letter-spacing:0.06em; text-transform:uppercase; color:var(--ink-dim); }
+  .cc-dev summary:hover{ color:var(--brass); }
+  .cc-dev[open] summary{ margin-bottom:4px; }
 </style>
 </head>
 <body>
@@ -39,7 +44,7 @@
 
     <ol class="cc-steps">
       <li>Take off glasses. Hold a <b>bank, credit or ID card</b> flat against your <b>forehead</b>, long side horizontal, facing the camera. Keep both eyes uncovered.</li>
-      <li>Sit about an arm's length from the screen, look straight into the camera and press <b>Capture</b>.</li>
+      <li>Look straight into the camera and move until your face fills the <b>oval</b>. When the oval turns green, hold still and press <b>Capture</b>. The same distance every time keeps your results consistent.</li>
       <li>On the photo, click the <b>left end</b> and the <b>right end</b> of the card's long edge. You can drag either point to adjust it.</li>
     </ol>
 
@@ -49,6 +54,7 @@
     <div id="ccLive">
       <div class="stage" id="ccStage" style="min-height:0; max-height:none; display:block;">
         <video id="ccVideo" autoplay playsinline muted style="position:static; width:100%; height:auto; transform:scaleX(-1); display:block;"></video>
+        <canvas id="ccGuide" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none;"></canvas>
         <div class="hint-bar" id="ccHint">Press “Start camera”.</div>
       </div>
       <div class="btn-row">
@@ -86,6 +92,13 @@ const WASM_DIR  = "vendor/wasm";
 const CARD_MM   = 85.6;     // ISO/IEC 7810 ID-1 card: 85.60 x 53.98 mm
 const IRIS_MM   = 12.9;     // same iris assumption the main app uses (scanner.js), for comparison only
 const DEFAULT_PD = 63;
+// Distance guide. Face height (landmark box) as a fraction of the frame height. A narrow band means every
+// measurement is taken at about the same distance, so results from different tries can be compared.
+// These limits are MY OWN starting values (about arm's length on a laptop webcam), not from a paper.
+const FACE_LO = 0.42, FACE_HI = 0.52;
+const CENTER_TOL_X = 0.08, CENTER_TOL_Y = 0.10;   // same centring limits as scanner.js
+const YAW_LO = 0.42, YAW_HI = 0.58;               // same "face the camera straight on" limits as scanner.js
+const HOLD_MS = 600;                              // must stay in position this long before Capture unlocks
 
 const $ = id => document.getElementById(id);
 const video = $('ccVideo'), canvas = $('ccCanvas'), ctx = canvas.getContext('2d');
@@ -93,6 +106,7 @@ let stream = null, landmarker = null, loading = null;
 let shot = null;            // { lm: landmarks (normalized), irisPd: number|null }
 let pts = [];               // card end points in canvas pixels (max 2)
 let drag = -1;
+let guideTimer = 0, okSince = 0;   // live distance guide
 
 function err(msg){ $('ccErr').innerHTML = msg ? '<div class="err-msg">'+msg+'</div>' : ''; }
 
@@ -115,12 +129,12 @@ $('ccStart').addEventListener('click', async ()=>{
   err('');
   $('ccHint').textContent = 'Starting camera and loading the face model…';
   try{
-    stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user' }, audio:false });
+    stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:'user', width:{ ideal:1280 }, height:{ ideal:720 } }, audio:false });
     video.srcObject = stream;
     await loadModel();
-    $('ccCapture').disabled = false;
     $('ccStart').disabled = true;
-    $('ccHint').textContent = 'Hold the card flat against your forehead, then press Capture.';
+    $('ccHint').textContent = 'Fit your face inside the oval.';
+    startGuide();
   }catch(e){
     $('ccHint').textContent = 'Press “Start camera”.';
     err('Could not start the camera or load the face model ('+(e.message||e.name)+').');
@@ -141,8 +155,13 @@ $('ccCapture').addEventListener('click', ()=>{
     err('No face was found in that photo. Keep both eyes visible, look at the camera, and try again.');
     return;
   }
+  const pos = checkPosition(lm);
+  if(!pos.ok){
+    err(pos.msg+', then capture again. Results are only comparable when taken at the same distance.');
+    return;
+  }
   err('');
-  shot = { lm, w, h, irisPd: irisPd(lm, w, h) };
+  shot = { lm, w, h, irisPd: irisPd(lm, w, h), faceFrac: pos.faceFrac };
   pts = [];
   stopCamera();
   $('ccLive').style.display = 'none';
@@ -153,6 +172,7 @@ $('ccCapture').addEventListener('click', ()=>{
 });
 
 function stopCamera(){
+  stopGuide();
   if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
   video.srcObject = null;
   $('ccStart').disabled = false;
@@ -172,6 +192,65 @@ function setShotHint(){
   $('ccShotHint').textContent = pts.length === 0 ? 'Click the LEFT end of the card’s long edge'
     : pts.length === 1 ? 'Now click the RIGHT end of the card’s long edge'
     : 'Drag a point to adjust it, or read the result below';
+}
+
+// ---- live distance guide ------------------------------------------------------
+// Checks distance, centring and head turn on the live camera a few times a second. Capture only unlocks
+// once the face has stayed in position for HOLD_MS, so every try is taken from about the same distance.
+function checkPosition(lm){
+  const xs = lm.map(p => p.x), ys = lm.map(p => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const faceFrac = y1 - y0;
+  if(x0 < 0.02 || x1 > 0.98 || y0 < 0.02 || y1 > 0.98) return { ok:false, faceFrac, msg:'Keep your whole face inside the frame' };
+  if(faceFrac < FACE_LO) return { ok:false, faceFrac, msg:'Move a little closer' };
+  if(faceFrac > FACE_HI) return { ok:false, faceFrac, msg:'Move a little back' };
+  if(Math.abs((x0+x1)/2 - 0.5) > CENTER_TOL_X || Math.abs((y0+y1)/2 - 0.5) > CENTER_TOL_Y)
+    return { ok:false, faceFrac, msg:'Centre your face in the oval' };
+  const l = lm[234].x, r = lm[454].x, t = (lm[1].x - Math.min(l, r)) / Math.abs(r - l);
+  if(t < YAW_LO || t > YAW_HI) return { ok:false, faceFrac, msg:'Face the camera straight on' };
+  return { ok:true, faceFrac, msg:'Good distance' };
+}
+
+function drawGuide(state){
+  const g = $('ccGuide'), w = video.videoWidth, h = video.videoHeight;
+  if(!w) return;
+  if(g.width !== w || g.height !== h){ g.width = w; g.height = h; }
+  const c = g.getContext('2d');
+  // oval sized to the middle of the target band (landmark box is a little shorter than the outline of the head)
+  const ry = h * (FACE_LO + FACE_HI) / 2 * 0.56, rx = ry * 0.74;
+  c.clearRect(0, 0, w, h);
+  c.fillStyle = 'rgba(0,0,0,0.35)';
+  c.beginPath(); c.rect(0, 0, w, h); c.ellipse(w/2, h/2, rx, ry, 0, 0, Math.PI*2); c.fill('evenodd');
+  c.lineWidth = Math.max(2, w/220); c.setLineDash([12, 9]);
+  c.strokeStyle = state === 'ok' ? '#6f9a8d' : 'rgba(255,255,255,0.8)';
+  c.beginPath(); c.ellipse(w/2, h/2, rx, ry, 0, 0, Math.PI*2); c.stroke();
+}
+
+function startGuide(){
+  stopGuide();
+  okSince = 0;
+  const tick = ()=>{
+    if(!stream || !landmarker || video.readyState < 2){ guideTimer = setTimeout(tick, 150); return; }
+    let lm = null;
+    try{ const res = landmarker.detect(video); lm = res && res.faceLandmarks && res.faceLandmarks[0]; }catch(e){ lm = null; }
+    // the preview is mirrored with CSS, so mirror x to match what the person sees
+    if(lm) lm = lm.map(p => ({ x:1 - p.x, y:p.y, z:p.z }));
+    const pos = lm ? checkPosition(lm) : { ok:false, msg:'Look at the camera so your face can be found' };
+    const now = performance.now();
+    if(pos.ok){ if(!okSince) okSince = now; } else okSince = 0;
+    const ready = pos.ok && now - okSince >= HOLD_MS;
+    $('ccCapture').disabled = !ready;
+    $('ccHint').textContent = ready ? 'Good distance. Hold the card flat on your forehead and press Capture.'
+                            : pos.ok ? 'Good distance. Hold still…' : pos.msg+'.';
+    drawGuide(pos.ok ? 'ok' : 'bad');
+    guideTimer = setTimeout(tick, 150);
+  };
+  tick();
+}
+
+function stopGuide(){
+  clearTimeout(guideTimer); guideTimer = 0; okSince = 0;
+  const g = $('ccGuide'); if(g.width) g.getContext('2d').clearRect(0, 0, g.width, g.height);
 }
 
 // ---- pixel distances from landmarks (canvas pixels) -------------------------
@@ -234,6 +313,7 @@ function cardResult(cardPx, pupilPx){      // pure maths: card width -> mm per p
   const mmPerPx = CARD_MM / cardPx;
   return { mmPerPx, pdMm: pupilPx * mmPerPx };
 }
+let devOpen = false;   // keeps "Developer details" open or closed when the result is redrawn
 function showResult(){
   const w = shot.w, h = shot.h;
   const cardPx = Math.hypot(pts[0].x-pts[1].x, pts[0].y-pts[1].y);
@@ -252,6 +332,7 @@ function showResult(){
     '<div class="cc-big">'+r.pdMm.toFixed(1)+' mm</div>'+
     (warn ? '<div class="cc-note cc-warn">'+warn+'</div>' : '')+
     '<div class="cc-note">Enter <b style="color:var(--ink)">'+r.pdMm.toFixed(1)+'</b> in the main app under “Know your exact pupil distance?”. Every cm value there is then based on this real scale.</div>'+
+    '<details class="cc-dev" id="ccDev"'+(devOpen ? ' open' : '')+'><summary>Developer details</summary>'+
     '<table class="cc-table"><thead><tr><th>Source</th><th>Pupil distance</th><th>Off by</th></tr></thead><tbody>'+
       '<tr><td>Card (this page)</td><td>'+r.pdMm.toFixed(1)+' mm</td><td class="dim">—</td></tr>'+
       '<tr><td>Typical adult (the app’s default)</td><td>'+DEFAULT_PD+'.0 mm</td><td class="dim">'+pct(DEFAULT_PD)+'</td></tr>'+
@@ -259,8 +340,10 @@ function showResult(){
     '</tbody></table>'+
     (iris ? '<div class="cc-note" style="color:var(--ink);">Iris correction factor for this person: <b style="color:var(--brass);">'+(r.pdMm/iris).toFixed(3)+'</b> (card PD ÷ iris estimate). Note it down. If several different people give similar factors, the app can use the iris scan directly with that one correction.</div>' : '')+
     (iris ? '<div class="cc-note">To make the main app\u2019s own scan agree with this card measurement, set <b style="color:var(--ink)">IRIS_MM = '+(IRIS_MM * r.pdMm / iris).toFixed(1)+'</b> in <code>scanner.js</code> (it is '+IRIS_MM.toFixed(1)+' now). Do this with several people and use the average, since one photo can be off by a few percent.</div>' : '')+
-    '<div class="cc-note">Card width in the photo: '+cardPx.toFixed(0)+' px &nbsp;·&nbsp; scale: '+r.mmPerPx.toFixed(3)+' mm per pixel &nbsp;·&nbsp; pupils measured: '+pupilPx.toFixed(0)+' px apart.</div>'+
+    '<div class="cc-note">Photo: '+w+' × '+h+' px &nbsp;·&nbsp; face height: '+(shot.faceFrac*100).toFixed(0)+'% of the frame (target '+(FACE_LO*100)+'–'+(FACE_HI*100)+'%) &nbsp;·&nbsp; card width in the photo: '+cardPx.toFixed(0)+' px &nbsp;·&nbsp; scale: '+r.mmPerPx.toFixed(3)+' mm per pixel &nbsp;·&nbsp; pupils measured: '+pupilPx.toFixed(0)+' px apart.</div>'+
+    '</details>'+
     '<div class="cc-actions"><a class="btn" href="index.html">Back to the app</a></div>';
+  $('ccDev').addEventListener('toggle', e => { devOpen = e.target.open; });
 }
 </script>
 </body>
