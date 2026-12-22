@@ -494,6 +494,9 @@
 .rec-tags em{ font-style:normal; font-family:var(--mono); font-size:9.5px; color:var(--ink-dim); border:1px solid var(--line); border-radius:100px; padding:2px 8px; }
 .rec-tags em.yes{ color:var(--sage); border-color:var(--sage); }
 .rec-subs{ display:grid; grid-template-columns:1fr 1fr; gap:3px 14px; }
+.rec-why{ list-style:none; margin:0 0 9px; padding:0; display:flex; flex-direction:column; gap:4px; }
+.rec-why li{ position:relative; padding-left:12px; font-size:12px; line-height:1.5; color:var(--ink); }
+.rec-why li::before{ content:''; position:absolute; left:0; top:0.62em; width:5px; height:5px; border-radius:50%; background:var(--brass); }
 .rec-sub{ display:grid; grid-template-columns:78px 1fr 24px; gap:6px; align-items:center; font-family:var(--mono); font-size:9.5px; color:var(--ink-dim); }
 .rec-sub b{ font-weight:400; text-align:right; color:var(--ink); }
 .rec-bar{ height:3px; background:var(--line); border-radius:3px; overflow:hidden; }

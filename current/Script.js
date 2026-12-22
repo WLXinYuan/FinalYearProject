@@ -690,6 +690,64 @@
     return { frame:f, score, sub, ev:{ ratio, pdDiff, cheekMm:ctx.cheekMm, grade:ctx.grade, scale:ctx.scale } };
   }
 
+  // ---------- per-frame explanation ----------
+  // Turns the evidence scoreFrame() kept (r.ev) into 2-3 plain sentences for one card:
+  //   1) why the style suits the face shape   -> worded from the RECS table (same styling sources)
+  //   2) fit note                             -> frame width vs cheekbones, lens centres vs pupil distance
+  //   3) symmetry note (only if asymmetry is Slight/Noticeable) -> nose pads
+  // No new thresholds: it reuses the limits scoreFrame() already scores against.
+  function explainFrame(r){
+    const f = r.frame, ev = r.ev, shape = state.shape;
+    const lines = [];
+    const a_ = w => (/^[AEIOU]/.test(w) ? 'an ' : 'a ') + w;   // "an Oval face", "a Round face"
+    const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+
+    // 1) Shape
+    const list = RECS[shape].frames.map(resolveStyleName);
+    const idx = list.indexOf(f.style);
+    const why = RECS[shape].note.replace(/\s*\(.*?\)\s*$/, '');   // drop the bracketed source remark at the end
+    if(idx < 0){
+      lines.push(f.style+' frames are not among the usual picks for '+a_(shape)+' face, so this frame scores lower on proportions.');
+    } else if(list.length >= 5){
+      lines.push(cap(a_(shape))+' face has naturally balanced proportions, so most styles suit it, '+f.style+' included.');
+    } else {
+      // RECS notes mostly start with a verb ("Adds structure..."), so they read as "...: it adds structure..."
+      const reason = /^(Adds|Softens|Balances|Emphasi[sz]es)\b/.test(why) ? ': it '+why.charAt(0).toLowerCase()+why.slice(1) : '. '+why;
+      lines.push(f.style+' is '+(idx === 0 ? 'the first-choice style' : 'one of the recommended styles')+' for '+a_(shape)+' face'+reason+
+        (shape === 'Triangle' ? ' (General heuristic, not covered by the cited research.)' : ''));
+    }
+
+    // 2) Fit: width vs cheekbones (+-3% counts as a match, as in scoreFrame) and lens centres vs PD (-4..+9 mm)
+    const cheek = 'your '+(ev.scale === 'entered' ? '' : 'estimated ')+'cheekbone width of '+ev.cheekMm.toFixed(0)+' mm';
+    const widthDiff = f.frontMm - ev.cheekMm;
+    let width;
+    if(Math.abs(ev.ratio - 1) <= 0.03){
+      width = 'At '+f.frontMm+' mm wide it matches '+cheek;
+    } else {
+      width = 'At '+f.frontMm+' mm wide it is about '+Math.abs(widthDiff).toFixed(0)+' mm '+(widthDiff > 0 ? 'wider' : 'narrower')+
+              ' than '+cheek+(Math.abs(ev.ratio - 1) > 0.15 ? ', so it may look '+(widthDiff > 0 ? 'oversized' : 'tight') : '');
+    }
+    const centres = f.lensMm + f.bridgeMm, pd = centres - ev.pdDiff;
+    let lens;
+    if(ev.pdDiff >= -4 && ev.pdDiff <= 9){
+      lens = 'its lens centres ('+centres+' mm apart) sit within the usual range for your '+pd.toFixed(0)+' mm pupil distance.';
+    } else if(ev.pdDiff < -4){
+      lens = 'its lens centres ('+centres+' mm apart) are '+Math.abs(ev.pdDiff).toFixed(0)+' mm closer together than your '+pd.toFixed(0)+' mm pupil distance, so your eyes would sit towards the outer edge of each lens.';
+    } else {
+      lens = 'its lens centres ('+centres+' mm apart) are '+ev.pdDiff.toFixed(0)+' mm wider than your '+pd.toFixed(0)+' mm pupil distance, so your eyes would sit towards the inner edge of each lens.';
+    }
+    lines.push(width+', and '+lens);
+
+    // 3) Symmetry (only when there is something to say)
+    if(ev.grade > 0){
+      const lvl = ev.grade === 1 ? 'slight' : 'noticeable';
+      lines.push(f.pads
+        ? 'Adjustable nose pads let an optician level the frame for your '+lvl+' left/right difference.'
+        : 'Fixed nose pads leave less room to level the frame for your '+lvl+' left/right difference, so it scores lower on adjustability.');
+    }
+    return lines;
+  }
+
   function rankFrames(){
     const sc = getScale();
     const ctx = {
@@ -722,6 +780,7 @@
         '<div class="rec-main">'+
           '<div class="rec-title"><strong>'+f.name+'</strong> <span class="rec-meta">'+f.style+' \u00b7 '+f.frontMm+' mm wide \u00b7 $'+f.price+'</span></div>'+
           '<div class="rec-tags">'+(f.pads ? '<em class="yes">Adjustable nose pads</em>' : '<em>Fixed nose pads</em>')+f.tags.map(t=>'<em>'+t+'</em>').join('')+'</div>'+
+          '<ul class="rec-why">'+explainFrame(r).map(t=>'<li>'+t+'</li>').join('')+'</ul>'+
           '<div class="rec-subs">'+bars+'</div>'+
         '</div>'+
         '<div class="rec-side"><div class="rec-score">'+r.score.toFixed(0)+'<small>/100</small></div>'+
@@ -1538,4 +1597,4 @@
   window.addEventListener('resize', onViewportResize);
   window.addEventListener('orientationchange', onViewportResize);
 
-})();
+})();
