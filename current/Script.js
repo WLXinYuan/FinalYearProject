@@ -138,7 +138,7 @@
   });
 
   ['dragenter','dragover'].forEach(evt=>{
-    uploadCard.addEventListener(evt, (e)=>{ e.preventDefault(); e.stopPropagation(); uploadCard.style.borderColor = '#c8935a'; });
+    uploadCard.addEventListener(evt, (e)=>{ e.preventDefault(); e.stopPropagation(); uploadCard.style.borderColor = '#7f5224'; });
   });
   ['dragleave','drop'].forEach(evt=>{
     uploadCard.addEventListener(evt, (e)=>{ e.preventDefault(); e.stopPropagation(); uploadCard.style.borderColor = ''; });
@@ -553,6 +553,7 @@
     renderResults();
     if(window.__fypModelCheck) window.__fypModelCheck(state.photoCanvas, state.points, state.measuredShape, fuseWithModel);
     showScreen('results', 4, 'STAGE 04 / RESULTS');
+    showTab(state.tab || 'overview');                // the preview can only be sized once its tab is visible
     if(state.source === 'camera') startLive();   // uploads keep the still-photo preview
   }
 
@@ -702,48 +703,45 @@
     const a_ = w => (/^[AEIOU]/.test(w) ? 'an ' : 'a ') + w;   // "an Oval face", "a Round face"
     const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 
-    // 1) Shape
+    // 1) Shape. Short on purpose: the full styling reason is shown once, under "Face shape details".
     const list = RECS[shape].frames.map(resolveStyleName);
     const idx = list.indexOf(f.style);
-    const why = RECS[shape].note.replace(/\s*\(.*?\)\s*$/, '');   // drop the bracketed source remark at the end
     if(idx < 0){
-      lines.push(f.style+' frames are not among the usual picks for '+a_(shape)+' face, so this frame scores lower on proportions.');
+      lines.push(f.style+' is not among the usual picks for your '+shape+' face.');
     } else if(list.length >= 5){
-      lines.push(cap(a_(shape))+' face has naturally balanced proportions, so most styles suit it, '+f.style+' included.');
+      lines.push('Your '+shape+' face suits most styles, '+f.style+' included.');
     } else {
-      // RECS notes mostly start with a verb ("Adds structure..."), so they read as "...: it adds structure..."
-      const reason = /^(Adds|Softens|Balances|Emphasi[sz]es)\b/.test(why) ? ': it '+why.charAt(0).toLowerCase()+why.slice(1) : '. '+why;
-      lines.push(f.style+' is '+(idx === 0 ? 'the first-choice style' : 'one of the recommended styles')+' for '+a_(shape)+' face'+reason+
-        (shape === 'Triangle' ? ' (General heuristic, not covered by the cited research.)' : ''));
+      lines.push((idx === 0 ? 'First-choice style' : 'A recommended style')+' for your '+shape+' face'+
+        (shape === 'Triangle' ? ' (general heuristic, not covered by the cited research).' : '.'));
     }
 
     // 2) Fit: width vs cheekbones (+-3% counts as a match, as in scoreFrame) and lens centres vs PD (-4..+9 mm)
-    const cheek = 'your '+(ev.scale === 'entered' ? '' : 'estimated ')+'cheekbone width of '+ev.cheekMm.toFixed(0)+' mm';
+    const est = ev.scale === 'entered' ? '' : 'estimated ';
     const widthDiff = f.frontMm - ev.cheekMm;
     let width;
     if(Math.abs(ev.ratio - 1) <= 0.03){
-      width = 'At '+f.frontMm+' mm wide it matches '+cheek;
+      width = f.frontMm+' mm wide, matching your '+est+'cheekbone width ('+ev.cheekMm.toFixed(0)+' mm).';
     } else {
-      width = 'At '+f.frontMm+' mm wide it is about '+Math.abs(widthDiff).toFixed(0)+' mm '+(widthDiff > 0 ? 'wider' : 'narrower')+
-              ' than '+cheek+(Math.abs(ev.ratio - 1) > 0.15 ? ', so it may look '+(widthDiff > 0 ? 'oversized' : 'tight') : '');
+      width = f.frontMm+' mm wide, about '+Math.abs(widthDiff).toFixed(0)+' mm '+(widthDiff > 0 ? 'wider' : 'narrower')+
+              ' than your '+est+'cheekbones ('+ev.cheekMm.toFixed(0)+' mm)'+(Math.abs(ev.ratio - 1) > 0.15 ? ', so it may look '+(widthDiff > 0 ? 'oversized' : 'tight') : '')+'.';
     }
     const centres = f.lensMm + f.bridgeMm, pd = centres - ev.pdDiff;
     let lens;
     if(ev.pdDiff >= -4 && ev.pdDiff <= 9){
-      lens = 'its lens centres ('+centres+' mm apart) sit within the usual range for your '+pd.toFixed(0)+' mm pupil distance.';
+      lens = 'Lens centres ('+centres+' mm apart) suit your '+pd.toFixed(0)+' mm pupil distance.';
     } else if(ev.pdDiff < -4){
-      lens = 'its lens centres ('+centres+' mm apart) are '+Math.abs(ev.pdDiff).toFixed(0)+' mm closer together than your '+pd.toFixed(0)+' mm pupil distance, so your eyes would sit towards the outer edge of each lens.';
+      lens = 'Lens centres ('+centres+' mm apart) are '+Math.abs(ev.pdDiff).toFixed(0)+' mm closer than your '+pd.toFixed(0)+' mm pupil distance, so your eyes sit towards the outer edges.';
     } else {
-      lens = 'its lens centres ('+centres+' mm apart) are '+ev.pdDiff.toFixed(0)+' mm wider than your '+pd.toFixed(0)+' mm pupil distance, so your eyes would sit towards the inner edge of each lens.';
+      lens = 'Lens centres ('+centres+' mm apart) are '+ev.pdDiff.toFixed(0)+' mm wider than your '+pd.toFixed(0)+' mm pupil distance, so your eyes sit towards the inner edges.';
     }
-    lines.push(width+', and '+lens);
+    lines.push(width+' '+lens);
 
     // 3) Symmetry (only when there is something to say)
     if(ev.grade > 0){
       const lvl = ev.grade === 1 ? 'slight' : 'noticeable';
       lines.push(f.pads
-        ? 'Adjustable nose pads let an optician level the frame for your '+lvl+' left/right difference.'
-        : 'Fixed nose pads leave less room to level the frame for your '+lvl+' left/right difference, so it scores lower on adjustability.');
+        ? 'Adjustable nose pads can level it for your '+lvl+' left/right difference.'
+        : 'Fixed nose pads leave less room to level it for your '+lvl+' left/right difference.');
     }
     return lines;
   }
@@ -768,45 +766,178 @@
     state.ranked = ranked;
     const labels = { P:'Proportions', F:'Fit', A:'Adjustability', U:'Style', B:'Budget' };
 
+    const shown = state.recShowAll ? ranked.slice(0,5) : ranked.slice(0,3);
     document.getElementById('recList').innerHTML = !ranked.length
       ? '<div class="rec-note">No frames in the sample catalogue are within that budget.</div>'
-      : ranked.slice(0,5).map((r,i)=>{
+      : shown.map((r,i)=>{
       const f = r.frame;
       const bars = Object.keys(labels).map(k =>
         '<div class="rec-sub"><span>'+labels[k]+'</span><div class="rec-bar"><i style="width:'+r.sub[k].toFixed(0)+'%"></i></div><b>'+r.sub[k].toFixed(0)+'</b></div>'
       ).join('');
-      return '<div class="rec-card'+(i===0?' top':'')+'">'+
+      const score = r.score.toFixed(0);
+      const sel = state.selectedFrameId === f.id;
+      return '<div class="rec-card'+(i===0?' top':'')+(sel?' sel':'')+'" data-id="'+f.id+'" data-style="'+f.style+'" role="button" tabindex="0" aria-label="Try on '+f.name+'">'+
         '<div class="rec-rank">'+(i+1)+'</div>'+
         '<div class="rec-main">'+
-          '<div class="rec-title"><strong>'+f.name+'</strong> <span class="rec-meta">'+f.style+' \u00b7 '+f.frontMm+' mm wide \u00b7 $'+f.price+'</span></div>'+
-          '<div class="rec-tags">'+(f.pads ? '<em class="yes">Adjustable nose pads</em>' : '<em>Fixed nose pads</em>')+f.tags.map(t=>'<em>'+t+'</em>').join('')+'</div>'+
+          '<div class="rec-title"><strong>'+f.name+'</strong> <span class="rec-meta">'+f.style+' \u00b7 $'+f.price+'</span></div>'+
           '<ul class="rec-why">'+explainFrame(r).map(t=>'<li>'+t+'</li>').join('')+'</ul>'+
-          '<div class="rec-subs">'+bars+'</div>'+
+          '<div class="rec-tags">'+(f.pads ? '<em class="yes">Adjustable nose pads</em>' : '<em>Fixed nose pads</em>')+f.tags.map(t=>'<em>'+t+'</em>').join('')+
+            '<button type="button" class="rec-whybtn" aria-expanded="false">Why '+score+'?</button></div>'+
+          '<div class="rec-subs" hidden>'+bars+'</div>'+
         '</div>'+
-        '<div class="rec-side"><div class="rec-score">'+r.score.toFixed(0)+'<small>/100</small></div>'+
-          '<button type="button" class="btn rec-try" data-style="'+f.style+'">Try on</button></div>'+
+        '<div class="rec-side"><div class="rec-score">'+score+'<small>/100</small></div>'+
+          '<button type="button" class="btn rec-try">Try on</button></div>'+
       '</div>';
     }).join('');
 
-    document.querySelectorAll('#recList .rec-try').forEach(btn=>{
-      btn.addEventListener('click', ()=>{
-        state.selectedStyle = btn.getAttribute('data-style');
-        document.querySelectorAll('#styleGallery .style-card').forEach(card=>{
-          card.classList.toggle('active', card.querySelector('.label').textContent === state.selectedStyle);
-        });
-        drawPreview();
-        const stage = document.getElementById('previewStage');
-        if(stage && stage.scrollIntoView) stage.scrollIntoView({ behavior:'smooth', block:'center' });
+    const more = document.getElementById('recMore');
+    const extra = Math.min(ranked.length, 5) - 3;
+    if(extra > 0){
+      more.style.display = '';
+      more.textContent = state.recShowAll ? 'Show fewer frames' : 'Show '+extra+' more frame'+(extra > 1 ? 's' : '');
+    } else {
+      more.style.display = 'none';
+    }
+
+    document.querySelectorAll('#recList .rec-card').forEach(card=>{
+      const pick = ()=>{
+        state.selectedFrameId = card.getAttribute('data-id');
+        selectStyle(card.getAttribute('data-style'), card.querySelector('.rec-title strong').textContent);
+        document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.toggle('sel', c === card));
+        showTab('try');
+      };
+      card.addEventListener('click', e=>{ if(!e.target.closest('.rec-whybtn')) pick(); });
+      card.addEventListener('keydown', e=>{
+        if((e.key === 'Enter' || e.key === ' ') && e.target === card){ e.preventDefault(); pick(); }
+      });
+      const why = card.querySelector('.rec-whybtn');
+      why.addEventListener('click', ()=>{
+        const subs = card.querySelector('.rec-subs');
+        subs.hidden = !subs.hidden;
+        why.setAttribute('aria-expanded', String(!subs.hidden));
       });
     });
 
     const sc = getScale();
     const cheekCm = (state.metrics.cheekboneWidth * sc.mmPerPx / 10).toFixed(1);
     const fitNote = 'Fit scores use a pupil distance of '+sc.pdMm.toFixed(1)+' mm ('+pdSourceText(getPD())+') and an estimated cheekbone width of '+cheekCm+' cm.'+
-      (sc.source === 'entered' ? '' : ' Enter your real PD above for better size matching.');
+      (sc.source === 'entered' ? '' : ' Enter your real PD in the Details tab for better size matching.');
     const a = state.asym;
     const asymNote = a ? ' Adjustability is weighted by your symmetry level ('+a.level+').' : '';
     document.getElementById('recNote').textContent = fitNote + asymNote;
+    renderSummary();
+  }
+
+  // ---------- results page layout (UI version "results page redesign") ----------
+  // One place that changes the try-on: used by the frame cards and the style gallery.
+  function selectStyle(styleName, label){
+    state.selectedStyle = styleName;
+    document.querySelectorAll('#styleGallery .style-card').forEach(card=>{
+      card.classList.toggle('active', card.querySelector('.label').textContent === styleName);
+    });
+    // The try-on draws the frame STYLE (not each catalogue frame's exact size), so say so.
+    document.getElementById('tryName').textContent = label ? label+' \u00b7 '+styleName+' style' : styleName+' style';
+    drawPreview();
+  }
+  // ---------- tabs (UI version "tabs light") ----------
+  // Overview / Frames / Try-on / Details. The try-on preview is ONE canvas: it is moved into the
+  // Overview or Try-on tab, whichever is open, and refitted to that tab's width.
+  const TABS = ['overview', 'frames', 'try', 'details'];
+  function showTab(name, noRefit){
+    if(TABS.indexOf(name) < 0) name = 'overview';
+    state.tab = name;
+    TABS.forEach(t=>{
+      const on = t === name;
+      document.getElementById('pane-'+t).hidden = !on;
+      const tab = document.getElementById('tab-'+t);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.tabIndex = on ? 0 : -1;
+    });
+    const slot = document.getElementById(name === 'try' ? 'slotTry' : 'slotOverview');
+    const stage = document.getElementById('previewStage');
+    if(stage && slot && stage.parentNode !== slot) slot.appendChild(stage);
+    if(!noRefit && state.photoCanvas && (name === 'overview' || name === 'try')){
+      if(liveRunning) fitLiveCanvas();
+      else { fitPreviewToPhoto(); drawPreview(); }
+    }
+  }
+  document.querySelector('.tabbar').addEventListener('click', e=>{
+    const t = e.target.closest('[data-tab]');
+    if(t) showTab(t.getAttribute('data-tab'));
+  });
+  // arrow keys move between tabs (standard tab-list keyboard pattern)
+  document.querySelector('.tabbar').addEventListener('keydown', e=>{
+    const k = e.key;
+    if(['ArrowRight','ArrowLeft','Home','End'].indexOf(k) < 0) return;
+    e.preventDefault();
+    let i = TABS.indexOf(state.tab || 'overview');
+    i = k === 'Home' ? 0 : k === 'End' ? TABS.length-1 : (i + (k === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length;
+    showTab(TABS[i]);
+    document.getElementById('tab-'+TABS[i]).focus();
+  });
+  // any [data-goto] button on the results screen switches tab ("See details", "See all matches", ...)
+  document.getElementById('screen-results').addEventListener('click', e=>{
+    const g = e.target.closest('[data-goto]');
+    if(!g) return;
+    if(g.hasAttribute('data-frame')){
+      const card = document.querySelector('#recList .rec-card[data-id="'+g.getAttribute('data-frame')+'"]');
+      state.selectedFrameId = g.getAttribute('data-frame');
+      selectStyle(g.getAttribute('data-style'), g.getAttribute('data-name'));
+      document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.toggle('sel', c === card));
+    }
+    if(g.hasAttribute('data-pd')){
+      document.getElementById('pdInputWrap').style.display = '';
+    }
+    showTab(g.getAttribute('data-goto'));
+    if(g.hasAttribute('data-pd')) document.getElementById('pdInput').focus();
+  });
+  document.getElementById('recMore').addEventListener('click', ()=>{
+    state.recShowAll = !state.recShowAll;
+    renderRecommendations();
+  });
+
+  // Overview: subtitle, three facts, the top-pick card, and one alert line for any warning in Details.
+  function renderSummary(){
+    if(!state.metrics || !state.shape) return;
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const pd = getPD();
+    const a = state.asym;
+    const pdTxt = pd.pdMm.toFixed(1)+' mm'+(pd.source === 'entered' ? '' : ' (est.)');
+    document.getElementById('resultsSub').textContent =
+      state.shape+' face \u00b7 '+(a ? a.level+' asymmetry \u00b7 ' : '')+'PD '+pdTxt+
+      (state.shapeSource === 'model' ? ' \u00b7 shape from AI model + measurements' : '');
+    document.getElementById('factShape').textContent = state.shape;
+    document.getElementById('factAsym').textContent = a ? a.level : '\u2014';
+    document.getElementById('factPd').innerHTML = '<button type="button" class="linkbtn" data-goto="details" data-pd="1">'+esc(pdTxt)+'</button>';
+
+    const ranked = state.ranked || [];
+    const top = ranked[0];
+    const tp = document.getElementById('topPick');
+    if(top){
+      const f = top.frame;
+      tp.innerHTML =
+        '<div class="tp-k">Your top pick</div>'+
+        '<div class="tp-head"><span class="tp-name">'+esc(f.name)+'</span><span class="tp-score">'+top.score.toFixed(0)+'<small>/100</small></span></div>'+
+        '<ul class="tp-why">'+explainFrame(top).map(t=>'<li>'+t+'</li>').join('')+
+          '<li>'+(f.pads ? 'Adjustable nose pads' : 'Fixed nose pads')+' \u00b7 $'+f.price+'</li></ul>'+
+        '<div class="tp-actions">'+
+          '<button type="button" class="btn primary" data-goto="try" data-frame="'+f.id+'" data-style="'+esc(f.style)+'" data-name="'+esc(f.name)+'">Try it on</button>'+
+          '<button type="button" class="btn secondary" data-goto="frames">See all '+Math.min(ranked.length, 5)+' matches</button>'+
+        '</div>';
+    } else {
+      tp.innerHTML = '<div class="tp-k">No frames in the sample catalogue are within that budget.</div>'+
+        '<div class="tp-actions"><button type="button" class="btn secondary" data-goto="frames">Change filters</button></div>';
+    }
+
+    // Warnings that live in Details: say so on Overview and mark the Details tab, so they are never missed.
+    const warns = [];
+    if(document.getElementById('asymTurn').style.display !== 'none') warns.push('a retake tip for your photo');
+    if(pd.warn) warns.push('an unusual pupil distance');
+    if(state.ratioWarn) warns.push('measurements that look unusual');
+    const al = document.getElementById('ovAlert');
+    al.hidden = !warns.length;
+    if(warns.length) document.getElementById('ovAlertMsg').textContent = 'Check Details for '+warns.join(' and ')+'.';
+    document.getElementById('detailsDot').hidden = !warns.length;
   }
 
   document.getElementById('recGoal').addEventListener('change', e=>{
@@ -842,6 +973,7 @@
     if(info){
       info.textContent = 'Sizes in cm use ' + pdSourceText(pd) + '.' + (pd.warn ? ' ' + pd.warn : '');
       info.classList.toggle('warn', !!pd.warn);
+      if(pd.warn) document.getElementById('foldMeasure').open = true;   // a PD warning should not stay hidden
     }
   }
 
@@ -908,6 +1040,7 @@
       document.getElementById('asymTurnMsg').textContent = msgs.join(' ');
       document.getElementById('asymRetake').textContent = (state.source === 'camera') ? 'Retake with camera \u203a' : 'Choose another photo \u203a';
       turnEl.style.display = '';
+      document.getElementById('foldAsym').open = true;   // retake advice should not stay hidden
     } else {
       turnEl.style.display = 'none';
     }
@@ -934,6 +1067,8 @@
 
   function renderResults(){
     const m = state.metrics;
+    // fresh layout state for each new reading (fuseWithModel re-renders: keep the choice it can keep)
+    if(state.resultsFor !== state.photoCanvas){ state.resultsFor = state.photoCanvas; state.recShowAll = true; state.selectedFrameId = null; showTab('overview', true); }
     renderMeasurementGrid();
     renderAsymmetry();
     renderRecommendations();
@@ -963,9 +1098,12 @@
     const ratioEl = document.getElementById('shapeRatios');
     if(odd.length){
       ratioEl.textContent += '  Some measurements look unusual ('+odd.join(', ')+'), so this face shape may be wrong. Check that each point sits on the right spot (cheekbones at the widest part of the face, jaw corners at the angle of the jaw), then press Recalibrate points.';
-      ratioEl.style.color = '#e0b46a';
+      ratioEl.style.color = '#8a5a00';
+      state.ratioWarn = true;
+      document.getElementById('foldShape').open = true;   // "check your points" should not stay hidden
     } else {
       ratioEl.style.color = '';
+      state.ratioWarn = false;
     }
 
     const colorRow = document.getElementById('colorRow');
@@ -990,10 +1128,9 @@
       card.className = 'style-card' + (recommendedSet.has(styleName) ? ' recommended':'');
       card.innerHTML = '<canvas width="130" height="56"></canvas><div class="label">'+styleName+'</div>';
       card.addEventListener('click', ()=>{
-        state.selectedStyle = styleName;
-        [...gallery.children].forEach(c=>c.classList.remove('active'));
-        card.classList.add('active');
-        drawPreview();
+        state.selectedFrameId = null;
+        document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.remove('sel'));
+        selectStyle(styleName);
       });
       gallery.appendChild(card);
       const c = card.querySelector('canvas');
@@ -1005,8 +1142,19 @@
       if(c.querySelector('.label').textContent === state.selectedStyle) c.classList.add('active');
     });
 
+    // Start the try-on on the frame the summary calls "Top pick" (or keep the frame already chosen).
+    const ranked = state.ranked || [];
+    let pick = ranked.find(r => r.frame.id === state.selectedFrameId) || ranked[0] || null;
+    if(pick){
+      state.selectedFrameId = pick.frame.id;
+      state.selectedStyle = pick.frame.style;
+      [...gallery.children].forEach(c=>c.classList.toggle('active', c.querySelector('.label').textContent === state.selectedStyle));
+      document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.toggle('sel', c.getAttribute('data-id') === pick.frame.id));
+    }
     fitPreviewToPhoto();
+    document.getElementById('tryName').textContent = pick ? pick.frame.name+' \u00b7 '+pick.frame.style+' style' : state.selectedStyle+' style';
     drawPreview();
+    renderSummary();
     document.dispatchEvent(new Event('fyp:results'));   // lets eval.js reset its form for the new scan
   }
 

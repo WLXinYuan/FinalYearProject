@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Results page redesign mockup</title>
+<!-- UI version: results page redesign mockup (22 Dec 2026).
+     Layout sketch only, numbers taken from a test run. Shows: one-line summary, try-on beside the top 3 frames,
+     shorter frame cards with a "Why 84?" toggle, "Show 2 more", and the detail panels folded into collapsible sections. -->
+<style>
+  :root{
+    --text-primary:#eef0ea; --text-secondary:#9aa39a; --text-muted:#6f776f;
+    --page:#0b0f12; --surface-2:#141a1f; --bg-neutral:#1d252b; --border:#2a343c;
+    --fill-accent:#c8935a; --radius:8px;
+  }
+  *{ box-sizing:border-box; }
+  body{ margin:0; background:var(--page); font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap{ max-width:900px; margin:32px auto; padding:0 16px; }
+  .note{ font-size:12px; color:var(--text-muted); margin:0 0 12px; }
+  button{ font:inherit; color:var(--text-primary); background:transparent; border:0.5px solid #4a5560; border-radius:var(--radius); padding:6px 12px; cursor:pointer; }
+  button:hover{ background:var(--bg-neutral); }
+  .rp{ font-size:13px; color:var(--text-primary); }
+  .rp .card{ background:var(--surface-2); border:0.5px solid var(--border); border-radius:12px; padding:12px 14px; }
+  .rp .mut{ color:var(--text-secondary); }
+  .rp details{ border-top:0.5px solid var(--border); padding:10px 2px; }
+  .rp summary{ cursor:pointer; display:flex; justify-content:space-between; gap:8px; list-style:none; }
+  .rp summary::-webkit-details-marker{ display:none; }
+  .rp .fr{ background:var(--surface-2); border:0.5px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+  .rp .fr.sel{ border:2px solid var(--fill-accent); }
+  .rp .pill{ font-size:11px; padding:2px 8px; border-radius:var(--radius); background:var(--bg-neutral); color:var(--text-secondary); }
+  .cols{ display:grid; grid-template-columns:minmax(0,0.95fr) minmax(0,1.05fr); gap:12px; align-items:start; }
+  .cols > .card{ position:sticky; top:16px; }
+  @media (max-width:640px){ .cols{ grid-template-columns:1fr; } .cols > .card{ position:static; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<p class="note">UI version: results page redesign mockup. Layout sketch, not the working app. Numbers are from a test run.</p>
+<div class="rp">
+<div class="card" style="display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:12px">
+<span style="font-size:16px;font-weight:500">Diamond face</span>
+<span class="mut">Minimal asymmetry</span>
+<span class="mut">PD 63 mm (est.)</span>
+<span style="margin-left:auto">Top pick: <b style="font-weight:500">Oval 146</b> · 84/100</span>
+</div>
+<div class="cols">
+<div class="card">
+<div style="display:flex;justify-content:space-between;margin-bottom:8px"><span style="font-weight:500">Try-on</span><span class="mut" style="font-size:12px">Oval 146</span></div>
+<div style="background:var(--bg-neutral);border-radius:8px;height:230px;display:flex;align-items:center;justify-content:center">
+<svg width="150" height="200" viewBox="0 0 150 200" role="img" aria-label="Face with oval glasses"><ellipse cx="75" cy="105" rx="52" ry="72" fill="none" stroke="#6f776f" stroke-width="1.5"/><ellipse cx="53" cy="92" rx="16" ry="11" fill="none" stroke="#eef0ea" stroke-width="3"/><ellipse cx="97" cy="92" rx="16" ry="11" fill="none" stroke="#eef0ea" stroke-width="3"/><line x1="69" y1="91" x2="81" y2="91" stroke="#eef0ea" stroke-width="3"/><path d="M62 140 Q75 150 88 140" fill="none" stroke="#6f776f" stroke-width="1.5"/></svg>
+</div>
+<div style="display:flex;gap:6px;margin-top:10px">
+<span style="width:16px;height:16px;border-radius:50%;background:#1b1b1b;border:2px solid var(--fill-accent)"></span><span style="width:16px;height:16px;border-radius:50%;background:#6b4226"></span><span style="width:16px;height:16px;border-radius:50%;background:#c9a24b"></span><span style="width:16px;height:16px;border-radius:50%;background:#2b3a55"></span><span style="width:16px;height:16px;border-radius:50%;background:#8a9096"></span>
+</div>
+<p class="mut" style="font-size:12px;margin:8px 0 0">Stays in view while you scroll the list</p>
+</div>
+<div>
+<div class="fr sel">
+<div style="display:flex;justify-content:space-between"><span><b style="font-weight:500">1 · Oval 146</b> <span class="mut">$159</span></span><span style="font-weight:500">84</span></div>
+<div style="margin:4px 0" class="mut">Recommended for your Diamond face. About 11 mm narrower than your cheekbones; lenses suit your PD.</div>
+<div style="display:flex;gap:6px;align-items:center"><span class="pill">Adjustable pads</span><button style="margin-left:auto;font-size:12px;padding:2px 10px">Why 84?</button></div>
+</div>
+<div class="fr">
+<div style="display:flex;justify-content:space-between"><span><b style="font-weight:500">2 · Cat-Eye 144</b> <span class="mut">$179</span></span><span style="font-weight:500">84</span></div>
+<div style="margin:4px 0" class="mut">First-choice style for a Diamond face. About 13 mm narrower than your cheekbones.</div>
+<div style="display:flex;gap:6px;align-items:center"><span class="pill">Fixed pads</span><button style="margin-left:auto;font-size:12px;padding:2px 10px">Try on</button></div>
+</div>
+<div class="fr">
+<div style="display:flex;justify-content:space-between"><span><b style="font-weight:500">3 · Cat-Eye 138</b> <span class="mut">$149</span></span><span style="font-weight:500">80</span></div>
+<div style="margin:4px 0" class="mut">First-choice style. About 19 mm narrower than your cheekbones.</div>
+<div style="display:flex;gap:6px;align-items:center"><span class="pill">Adjustable pads</span><button style="margin-left:auto;font-size:12px;padding:2px 10px">Try on</button></div>
+</div>
+<button style="width:100%;font-size:12px">Show 2 more frames</button>
+</div>
+</div>
+<div style="margin-top:14px">
+<details><summary><span style="font-weight:500">Measurements</span><span class="mut">Length 21.6 cm · cheekbones 15.7 cm · PD 63 mm</span></summary><p class="mut" style="margin:8px 0 0">The five cm tiles, PD source and the two PD links go here.</p></details>
+<details><summary><span style="font-weight:500">Face shape details</span><span class="mut">Measurements decided · ratios</span></summary><p class="mut" style="margin:8px 0 0">Ratio line and AI model note go here.</p></details>
+<details><summary><span style="font-weight:500">Symmetry details</span><span class="mut">Minimal</span></summary><p class="mut" style="margin:8px 0 0">The four rows of bars go here.</p></details>
+<details style="border-bottom:0.5px solid var(--border)"><summary><span style="font-weight:500">How this works</span><span class="mut">Method and sources</span></summary><p class="mut" style="margin:8px 0 0">The long footnote goes here.</p></details>
+</div>
+</div>
+</div>
+</body>
+</html>

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Final Year Project — AR Eyewear Fitting</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app">
+
+  <div class="header">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 30 30" fill="none">
+        <circle cx="9" cy="16" r="6" stroke="#c8935a" stroke-width="1.6"/>
+        <circle cx="21" cy="16" r="6" stroke="#c8935a" stroke-width="1.6"/>
+        <line x1="15" y1="16" x2="15" y2="16" stroke="#c8935a" stroke-width="1.6"/>
+        <path d="M15 15h0" stroke="#c8935a" stroke-width="1.6"/>
+        <path d="M3 15c0-2 1-3 2-3" stroke="#c8935a" stroke-width="1.4"/>
+        <path d="M27 15c0-2-1-3-2-3" stroke="#c8935a" stroke-width="1.4"/>
+        <path d="M14 16h2" stroke="#c8935a" stroke-width="1.6"/>
+      </svg>
+      <div>
+        <h1>Final Year Project</h1>
+        <span>AR EYEWEAR FITTING — PROTOTYPE BUILD</span>
+      </div>
+    </div>
+    <div class="stagebadge" id="stageBadge">STAGE 01 / INPUT</div>
+  </div>
+
+  <div class="body">
+    <div class="stepline">
+      <div class="seg"><i id="seg1"></i></div>
+      <div class="seg"><i id="seg2"></i></div>
+      <div class="seg"><i id="seg3"></i></div>
+      <div class="seg"><i id="seg4"></i></div>
+    </div>
+
+    <!-- ================= SCREEN: START ================= -->
+    <div id="screen-start">
+      <h2 class="title">Get a face reading</h2>
+      <p class="sub">This prototype measures your face proportions from a single photo, classifies your face shape, and recommends + previews eyewear styles fitted to your measurements. Choose how to provide a photo.</p>
+
+      <div class="choice-row">
+        <div class="choice-card" id="choiceCamera">
+          <h3>
+            <svg class="icon" viewBox="0 0 24 24" fill="none"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" stroke="#c8935a" stroke-width="1.5"/><circle cx="12" cy="13" r="3.5" stroke="#c8935a" stroke-width="1.5"/></svg>
+            Use my camera
+          </h3>
+          <p>Live webcam capture, right here. Requires camera permission in this window.</p>
+        </div>
+        <label class="choice-card" id="choiceUpload" for="fileInput">
+          <h3>
+            <svg class="icon" viewBox="0 0 24 24" fill="none"><path d="M12 15V4M12 4l-4 4M12 4l4 4" stroke="#c8935a" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" stroke="#c8935a" stroke-width="1.5" stroke-linecap="round"/></svg>
+            Upload a photo
+          </h3>
+          <p>Use a front-facing photo instead — most reliable if camera access is blocked here. You can also drag &amp; drop an image onto this card.</p>
+        </label>
+      </div>
+      <input type="file" id="fileInput" accept="image/*" />
+      <div id="startErr"></div>
+    </div>
+
+    <!-- ================= SCREEN: CAPTURE ================= -->
+    <div id="screen-capture" style="display:none;">
+      <h2 class="title">Scan your face</h2>
+      <p class="sub">Look straight at the camera, keep your hair off your forehead and jaw, and hold still. The scan captures automatically once your face is steady.</p>
+      <div class="scan-guide">
+        <b>For an accurate scan:</b>
+        <ul>
+          <li>Take off glasses, and keep hair off your forehead and jaw.</li>
+          <li>Sit back about an arm's length or a little more. Your face does not need to fill the oval, and sitting further back reduces camera distortion.</li>
+          <li>Put the camera at eye level (prop up a laptop or phone), straight in front of you. A camera below or above your eyes tilts your face in the photo and changes its measured length.</li>
+          <li>Look straight into the camera lens with both eyes wide open, and keep your head level and facing forward.</li>
+          <li>Keep a relaxed face with your mouth closed. An open mouth or a big smile moves your chin and jaw.</li>
+          <li>Face a window or lamp so both sides of your face are lit evenly, with no strong light behind you. Shadows on one side can look like asymmetry.</li>
+        </ul>
+      </div>
+      <div class="stage" id="stage">
+        <video id="video" autoplay playsinline muted style="transform:scaleX(-1);"></video>
+        <canvas id="scanOverlay"></canvas>
+        <div class="hint-bar" id="scanHint">Loading face model…</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn secondary" id="btnCapture">Capture manually instead</button>
+        <button class="btn secondary" id="btnBackToStart">‹ Back</button>
+      </div>
+    </div>
+
+    <!-- ================= SCREEN: CROP ================= -->
+    <div id="screen-crop" style="display:none;">
+      <h2 class="title">Crop your photo</h2>
+      <p class="sub">Drag the box to frame just your face — corner handles resize it. This keeps the full photo visible (nothing gets cut off) and makes the next step more accurate.</p>
+      <div class="stage" id="cropStage">
+        <canvas id="cropCanvas"></canvas>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btnConfirmCrop">Confirm crop ›</button>
+        <button class="btn secondary" id="btnSkipCrop">Use full photo</button>
+        <button class="btn danger" id="btnBackFromCrop">‹ Back</button>
+      </div>
+    </div>
+
+    <!-- ================= SCREEN: CALIBRATE ================= -->
+    <div id="screen-calibrate" style="display:none;">
+      <h2 class="title">Mark 10 points</h2>
+      <p class="sub">Click each point on your photo as prompted below — this is how the app measures your face without a live tracking model.</p>
+      <div class="stage crosshair" id="calStage">
+        <canvas id="calCanvas"></canvas>
+        <div class="hint-bar" id="calHint">Point <b>1 / 10</b>: click the top of your forehead / hairline</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn secondary" id="btnUndo">Undo last point</button>
+        <button class="btn danger" id="btnRestartCal">Restart photo</button>
+      </div>
+    </div>
+
+    <!-- ================= SCREEN: RESULTS ================= -->
+    <!-- UI version "results page redesign": summary first, try-on beside the top frames,
+         details folded into collapsible sections. Same ids as before, so the logic is unchanged. -->
+    <div id="screen-results" style="display:none;">
+      <h2 class="title">Your fit reading</h2>
+      <p class="sub" id="resultsSub">Pick a frame to see it on your photo. Open the sections below for the full measurements.</p>
+
+      <div class="sum-bar" id="sumBar"></div>
+
+      <div class="res-cols">
+        <!-- left: try-on (stays in view on wide screens) -->
+        <div class="panel try-panel" id="tryPanel">
+          <div class="try-head">
+            <strong>Try-on</strong>
+            <span class="try-name" id="tryName">&mdash;</span>
+          </div>
+          <div class="color-row" id="colorRow" aria-label="Frame colour"></div>
+          <button type="button" class="pd-edit-link" id="liveToggle" style="display:none; margin-bottom:10px;">Show captured photo instead</button>
+          <div class="stage" id="previewStage">
+            <canvas id="previewCanvas"></canvas>
+            <video id="liveVideo" autoplay playsinline muted></video>
+            <div class="hint-bar" id="liveHint" style="display:none;"></div>
+          </div>
+          <div class="style-gallery" id="styleGallery"></div>
+        </div>
+
+        <!-- right: ranked frames -->
+        <div class="panel rec-panel" id="recPanel">
+          <div class="rec-head">
+            <strong>Top frame matches</strong>
+            <span class="rec-sample">SAMPLE CATALOGUE</span>
+          </div>
+          <div class="rec-prefs">
+            <label>Style goal
+              <select id="recGoal">
+                <option value="">Any</option>
+                <option>Classic</option><option>Bold</option><option>Minimal</option><option>Trendy</option>
+              </select>
+            </label>
+            <label>Budget
+              <select id="recBudget">
+                <option value="">Any</option>
+                <option value="100">Up to $100</option>
+                <option value="150">Up to $150</option>
+                <option value="200">Up to $200</option>
+              </select>
+            </label>
+          </div>
+          <div class="rec-list" id="recList"></div>
+          <button type="button" class="btn secondary rec-more" id="recMore" style="display:none;"></button>
+          <div class="rec-note" id="recNote"></div>
+        </div>
+      </div>
+
+      <details class="fold" id="foldMeasure">
+        <summary><span class="fold-title">Measurements</span><span class="fold-sum" id="sumMeasure"></span></summary>
+        <div class="fold-body">
+          <div class="measure-grid" id="measureGrid"></div>
+          <div class="pd-source" id="pdSource"></div>
+          <div class="pd-adjust" id="pdAdjust">
+            <button type="button" class="pd-edit-link" id="pdEditToggle">Know your exact pupil distance? Enter it for more accurate cm →</button>
+            <a class="pd-edit-link" href="calibrate.html" target="_blank" rel="noopener" style="display:inline-block; margin-top:6px;">Don’t know it? Measure it with a credit card (opens in a new tab, so your results here stay) →</a>
+            <div class="pd-input-inline" id="pdInputWrap" style="display:none;">
+              <label for="pdInput">Real pupil distance:</label>
+              <input type="number" id="pdInput" inputmode="decimal" placeholder="63" min="40" max="80" step="0.5" />
+              <span>mm</span>
+              <button type="button" class="pd-clear" id="pdClear">Use estimate instead</button>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details class="fold" id="foldShape">
+        <summary><span class="fold-title">Face shape details</span><span class="fold-sum" id="sumShape"></span></summary>
+        <div class="fold-body">
+          <div class="shape-callout">
+            <div>
+              <div class="tag">Face shape</div>
+              <div class="name" id="shapeName">—</div>
+            </div>
+            <div class="note" id="shapeNote">—</div>
+          </div>
+          <div class="shape-ratios" id="shapeRatios"></div>
+          <div class="model-check" id="modelCheck"></div>
+        </div>
+      </details>
+
+      <details class="fold" id="foldAsym">
+        <summary><span class="fold-title">Facial symmetry</span><span class="fold-sum" id="sumAsym"></span></summary>
+        <div class="fold-body">
+          <div class="asym-panel" id="asymPanel">
+            <div class="asym-head">
+              <strong>Left/right difference</strong>
+              <span class="asym-level" id="asymLevel">&mdash;</span>
+            </div>
+            <div class="asym-turn" id="asymTurn" style="display:none;">
+              <span id="asymTurnMsg"></span>
+              <button type="button" class="btn" id="asymRetake">Retake with camera &rsaquo;</button>
+            </div>
+            <div class="asym-rows" id="asymRows"></div>
+            <div class="asym-note" id="asymNote"></div>
+          </div>
+        </div>
+      </details>
+
+      <details class="fold" id="foldHow">
+        <summary><span class="fold-title">How this works</span><span class="fold-sum">Method and sources</span></summary>
+        <div class="fold-body footnote">face length, forehead (temple) width, cheekbone width, and jaw width are measured from your marked points, then compared to classify a face shape. A photo has no built-in real-world scale, so cm figures need a reference: your entered PD if you gave one; otherwise, for camera scans, your iris width, taken as 12.9mm (the textbook adult average is about 11.7mm, but this app's face tracker reads the iris slightly small, so the value was corrected against a credit-card measurement, so far on one person only); for uploaded photos, the population-average PD of 63mm. Treat the cm values as approximate, or measure your real pupil distance with a credit card (link above) and enter it. Recommended styles follow a face-shape-to-frame table drawn from published styling guidance, and frame width is sized to ~85% of your temple width, per the same guidance. Worth knowing: in a survey cited alongside this research, people's actual frame choices matched these guidelines only about 76% of the time — treat this as a starting point, not a rule.</div>
+      </details>
+
+      <div class="btn-row">
+        <button class="btn secondary" id="btnRecalibrate">Recalibrate points</button>
+        <button class="btn danger" id="btnStartOver">Start over</button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script src="script.js?v=26"></script>
+<script src="modelcheck.js?v=2"></script>
+<script type="module" src="scanner.js?v=10"></script>
+</body>
+</html>
