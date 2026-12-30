@@ -579,7 +579,7 @@
   document.getElementById('btnRecalibrate').addEventListener('click', goToCalibrate);
   document.getElementById('btnStartOver').addEventListener('click', ()=>{
     stopCamera();
-    state.points = {}; state.metrics=null; state.asym=null; state.scanSamples=null; state.shape=null; state.measuredShape=null; state.selectedStyle=null; state.userPDmm=null; state.scanPDmm=null; state.scanLight=null;
+    state.points = {}; state.metrics=null; state.asym=null; state.scanSamples=null; state.shape=null; state.measuredShape=null; state.shapeSource=null; state.selectedStyle=null; state.userPDmm=null; state.scanPDmm=null; state.scanLight=null;
     const pdInput = document.getElementById('pdInput');
     if(pdInput) pdInput.value = '';
     const pdWrap = document.getElementById('pdInputWrap');
@@ -593,29 +593,29 @@
   //   style  -> one of STYLES (also selects the try-on drawing)
   //   frontMm -> total front width, lensMm -> lens width, bridgeMm -> bridge width
   const FRAMES = [
-    {id:'F001', name:'Round 130',    style:'Round',    frontMm:130, lensMm:46, bridgeMm:20, pads:true,  price:79,  tags:['Minimal','Classic']},
-    {id:'F002', name:'Round 136',    style:'Round',    frontMm:136, lensMm:49, bridgeMm:20, pads:true,  price:129, tags:['Classic','Trendy']},
-    {id:'F003', name:'Round 142',    style:'Round',    frontMm:142, lensMm:52, bridgeMm:19, pads:false, price:159, tags:['Bold']},
-    {id:'F004', name:'Square 134',   style:'Square',   frontMm:134, lensMm:50, bridgeMm:18, pads:false, price:89,  tags:['Classic','Bold']},
-    {id:'F005', name:'Square 138',   style:'Square',   frontMm:138, lensMm:51, bridgeMm:18, pads:true,  price:169, tags:['Minimal']},
-    {id:'F006', name:'Square 140',   style:'Square',   frontMm:140, lensMm:53, bridgeMm:17, pads:true,  price:139, tags:['Bold']},
-    {id:'F007', name:'Square 146',   style:'Square',   frontMm:146, lensMm:55, bridgeMm:18, pads:false, price:119, tags:['Classic']},
-    {id:'F008', name:'Cat-Eye 132',  style:'Cat-Eye',  frontMm:132, lensMm:50, bridgeMm:17, pads:true,  price:99,  tags:['Trendy','Bold']},
-    {id:'F009', name:'Cat-Eye 138',  style:'Cat-Eye',  frontMm:138, lensMm:52, bridgeMm:16, pads:true,  price:149, tags:['Trendy']},
-    {id:'F010', name:'Cat-Eye 144',  style:'Cat-Eye',  frontMm:144, lensMm:54, bridgeMm:17, pads:false, price:179, tags:['Bold','Trendy']},
-    {id:'F011', name:'Aviator 136',  style:'Aviator',  frontMm:136, lensMm:55, bridgeMm:16, pads:true,  price:109, tags:['Classic']},
-    {id:'F012', name:'Aviator 142',  style:'Aviator',  frontMm:142, lensMm:58, bridgeMm:15, pads:true,  price:159, tags:['Classic','Minimal']},
-    {id:'F013', name:'Aviator 148',  style:'Aviator',  frontMm:148, lensMm:60, bridgeMm:15, pads:false, price:199, tags:['Bold']},
-    {id:'F014', name:'Oval 130',     style:'Oval',     frontMm:130, lensMm:47, bridgeMm:19, pads:true,  price:69,  tags:['Minimal','Classic']},
-    {id:'F015', name:'Oval 134',     style:'Oval',     frontMm:134, lensMm:49, bridgeMm:19, pads:false, price:149, tags:['Trendy']},
-    {id:'F016', name:'Oval 136',     style:'Oval',     frontMm:136, lensMm:50, bridgeMm:18, pads:true,  price:119, tags:['Minimal']},
-    {id:'F017', name:'Oval 142',     style:'Oval',     frontMm:142, lensMm:52, bridgeMm:18, pads:false, price:129, tags:['Classic']},
-    {id:'F018', name:'Browline 134', style:'Browline', frontMm:134, lensMm:50, bridgeMm:19, pads:false, price:89,  tags:['Classic']},
-    {id:'F019', name:'Browline 140', style:'Browline', frontMm:140, lensMm:52, bridgeMm:18, pads:true,  price:139, tags:['Classic','Trendy']},
-    {id:'F020', name:'Browline 146', style:'Browline', frontMm:146, lensMm:54, bridgeMm:18, pads:false, price:189, tags:['Bold']},
-    {id:'F021', name:'Round 126',    style:'Round',    frontMm:126, lensMm:44, bridgeMm:20, pads:true,  price:89,  tags:['Minimal']},
-    {id:'F022', name:'Square 130',   style:'Square',   frontMm:130, lensMm:48, bridgeMm:18, pads:true,  price:99,  tags:['Minimal','Classic']},
-    {id:'F023', name:'Oval 146',     style:'Oval',     frontMm:146, lensMm:54, bridgeMm:18, pads:true,  price:159, tags:['Bold']}
+    {id:'F001', name:'Round · 130 mm wide',    style:'Round',    frontMm:130, lensMm:46, bridgeMm:20, pads:true,  price:79,  tags:['Minimal','Classic']},
+    {id:'F002', name:'Round · 136 mm wide',    style:'Round',    frontMm:136, lensMm:49, bridgeMm:20, pads:true,  price:129, tags:['Classic','Trendy']},
+    {id:'F003', name:'Round · 142 mm wide',    style:'Round',    frontMm:142, lensMm:52, bridgeMm:19, pads:false, price:159, tags:['Bold']},
+    {id:'F004', name:'Square · 134 mm wide',   style:'Square',   frontMm:134, lensMm:50, bridgeMm:18, pads:false, price:89,  tags:['Classic','Bold']},
+    {id:'F005', name:'Square · 138 mm wide',   style:'Square',   frontMm:138, lensMm:51, bridgeMm:18, pads:true,  price:169, tags:['Minimal']},
+    {id:'F006', name:'Square · 140 mm wide',   style:'Square',   frontMm:140, lensMm:53, bridgeMm:17, pads:true,  price:139, tags:['Bold']},
+    {id:'F007', name:'Square · 146 mm wide',   style:'Square',   frontMm:146, lensMm:55, bridgeMm:18, pads:false, price:119, tags:['Classic']},
+    {id:'F008', name:'Cat-Eye · 132 mm wide',  style:'Cat-Eye',  frontMm:132, lensMm:50, bridgeMm:17, pads:true,  price:99,  tags:['Trendy','Bold']},
+    {id:'F009', name:'Cat-Eye · 138 mm wide',  style:'Cat-Eye',  frontMm:138, lensMm:52, bridgeMm:16, pads:true,  price:149, tags:['Trendy']},
+    {id:'F010', name:'Cat-Eye · 144 mm wide',  style:'Cat-Eye',  frontMm:144, lensMm:54, bridgeMm:17, pads:false, price:179, tags:['Bold','Trendy']},
+    {id:'F011', name:'Aviator · 136 mm wide',  style:'Aviator',  frontMm:136, lensMm:55, bridgeMm:16, pads:true,  price:109, tags:['Classic']},
+    {id:'F012', name:'Aviator · 142 mm wide',  style:'Aviator',  frontMm:142, lensMm:58, bridgeMm:15, pads:true,  price:159, tags:['Classic','Minimal']},
+    {id:'F013', name:'Aviator · 148 mm wide',  style:'Aviator',  frontMm:148, lensMm:60, bridgeMm:15, pads:false, price:199, tags:['Bold']},
+    {id:'F014', name:'Oval · 130 mm wide',     style:'Oval',     frontMm:130, lensMm:47, bridgeMm:19, pads:true,  price:69,  tags:['Minimal','Classic']},
+    {id:'F015', name:'Oval · 134 mm wide',     style:'Oval',     frontMm:134, lensMm:49, bridgeMm:19, pads:false, price:149, tags:['Trendy']},
+    {id:'F016', name:'Oval · 136 mm wide',     style:'Oval',     frontMm:136, lensMm:50, bridgeMm:18, pads:true,  price:119, tags:['Minimal']},
+    {id:'F017', name:'Oval · 142 mm wide',     style:'Oval',     frontMm:142, lensMm:52, bridgeMm:18, pads:false, price:129, tags:['Classic']},
+    {id:'F018', name:'Browline · 134 mm wide', style:'Browline', frontMm:134, lensMm:50, bridgeMm:19, pads:false, price:89,  tags:['Classic']},
+    {id:'F019', name:'Browline · 140 mm wide', style:'Browline', frontMm:140, lensMm:52, bridgeMm:18, pads:true,  price:139, tags:['Classic','Trendy']},
+    {id:'F020', name:'Browline · 146 mm wide', style:'Browline', frontMm:146, lensMm:54, bridgeMm:18, pads:false, price:189, tags:['Bold']},
+    {id:'F021', name:'Round · 126 mm wide',    style:'Round',    frontMm:126, lensMm:44, bridgeMm:20, pads:true,  price:89,  tags:['Minimal']},
+    {id:'F022', name:'Square · 130 mm wide',   style:'Square',   frontMm:130, lensMm:48, bridgeMm:18, pads:true,  price:99,  tags:['Minimal','Classic']},
+    {id:'F023', name:'Oval · 146 mm wide',     style:'Oval',     frontMm:146, lensMm:54, bridgeMm:18, pads:true,  price:159, tags:['Bold']}
   ];
   const GOALS = ['Classic','Bold','Minimal','Trendy'];
   // Design hypotheses from the project plan: S = 0.30P + 0.25F + 0.20A + 0.15U + 0.10B, each subscore 0-100.
@@ -746,7 +746,7 @@
     return lines;
   }
 
-  function rankFrames(){
+  function rankFrames(anyPrice){
     const sc = getScale();
     const ctx = {
       cheekMm: state.metrics.cheekboneWidth * sc.mmPerPx,
@@ -755,7 +755,7 @@
       scale: sc.source
     };
     return FRAMES
-      .filter(f => state.prefMaxPrice == null || f.price <= state.prefMaxPrice)   // budget is a hard limit
+      .filter(f => anyPrice || state.prefMaxPrice == null || f.price <= state.prefMaxPrice)   // budget is a hard limit
       .map(f => scoreFrame(f, ctx))
       .sort((a,b) => b.score - a.score);
   }
@@ -779,7 +779,7 @@
       return '<div class="rec-card'+(i===0?' top':'')+(sel?' sel':'')+'" data-id="'+f.id+'" data-style="'+f.style+'" role="button" tabindex="0" aria-label="Try on '+f.name+'">'+
         '<div class="rec-rank">'+(i+1)+'</div>'+
         '<div class="rec-main">'+
-          '<div class="rec-title"><strong>'+f.name+'</strong> <span class="rec-meta">'+f.style+' \u00b7 $'+f.price+'</span></div>'+
+          '<div class="rec-title"><strong>'+f.name+'</strong> <span class="rec-meta">$'+f.price+'</span></div>'+
           '<ul class="rec-why">'+explainFrame(r).map(t=>'<li>'+t+'</li>').join('')+'</ul>'+
           '<div class="rec-tags">'+(f.pads ? '<em class="yes">Adjustable nose pads</em>' : '<em>Fixed nose pads</em>')+f.tags.map(t=>'<em>'+t+'</em>').join('')+
             '<button type="button" class="rec-whybtn" aria-expanded="false">Why '+score+'?</button></div>'+
@@ -802,7 +802,7 @@
     document.querySelectorAll('#recList .rec-card').forEach(card=>{
       const pick = ()=>{
         state.selectedFrameId = card.getAttribute('data-id');
-        selectStyle(card.getAttribute('data-style'), card.querySelector('.rec-title strong').textContent);
+        selectStyle(card.getAttribute('data-style'));
         document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.toggle('sel', c === card));
         showTab('try');
       };
@@ -826,18 +826,59 @@
     const asymNote = a ? ' Adjustability is weighted by your symmetry level ('+a.level+').' : '';
     document.getElementById('recNote').textContent = fitNote + asymNote;
     renderSummary();
+    renderTryInfo();
+    if(state.previewScale) drawPreview();             // a changed pupil distance changes the drawn size
+    document.dispatchEvent(new Event('fyp:frames'));    // account.js adds the hearts
   }
 
   // ---------- results page layout (UI version "results page redesign") ----------
+  // Size buttons: every catalogue frame of the selected style, narrowest first.
+  // "Closest" is simply the width nearest the measured cheekbone width (no invented S/M/L cut-offs).
+  function renderSizes(cur){
+    const row = document.getElementById('sizeRow');
+    row.innerHTML = '';
+    if(!cur || !state.metrics) return;
+    const cheek = state.metrics.cheekboneWidth * getScale().mmPerPx;
+    const same = FRAMES.filter(f => f.style === cur.style).sort((a,b) => a.frontMm - b.frontMm);
+    const near = same.reduce((a,b) => Math.abs(b.frontMm - cheek) < Math.abs(a.frontMm - cheek) ? b : a);
+    same.forEach(f=>{
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'size-btn';
+      b.setAttribute('aria-pressed', String(f === cur));
+      b.innerHTML = '<b>'+f.frontMm+' mm</b><span>'+'$'+f.price+(f === near ? ' \u00b7 closest' : '')+'</span>';
+      b.addEventListener('click', ()=>{
+        window.FYP.tryFrame(f.id);
+        const on = row.querySelector('[aria-pressed="true"]');
+        if(on) on.focus();
+      });
+      row.appendChild(b);
+    });
+  }
+  // Try-on heading: the frame's name, plus what its millimetre width means for this person.
+  function renderTryInfo(){
+    const f = FRAMES.find(x => x.id === state.selectedFrameId);
+    document.getElementById('tryName').textContent = f ? f.name : state.selectedStyle+' style';
+    let t = '';
+    if(f && state.metrics){
+      const sc = getScale(), cheek = Math.round(state.metrics.cheekboneWidth * sc.mmPerPx), d = f.frontMm - cheek;
+const est = sc.source === 'entered' ? '' : 'estimated ';
+      t = f.frontMm+' mm is the full width of the frame, edge to edge. It should be close to your face width at the cheekbones ('+est+cheek+' mm). This one is '+
+        (d === 0 ? 'the same width.' : Math.abs(d)+' mm '+(d > 0 ? 'wider.' : 'narrower.'))+
+        ' Lens '+f.lensMm+' mm, bridge '+f.bridgeMm+' mm, like the numbers printed inside real glasses. Drawn to size from your '+est+'measurements.';
+    }
+    document.getElementById('tryInfo').textContent = t;
+    renderSizes(f);
+  }
   // One place that changes the try-on: used by the frame cards and the style gallery.
-  function selectStyle(styleName, label){
+  function selectStyle(styleName){
     state.selectedStyle = styleName;
     document.querySelectorAll('#styleGallery .style-card').forEach(card=>{
       card.classList.toggle('active', card.querySelector('.label').textContent === styleName);
     });
-    // The try-on draws the frame STYLE (not each catalogue frame's exact size), so say so.
-    document.getElementById('tryName').textContent = label ? label+' \u00b7 '+styleName+' style' : styleName+' style';
+    renderTryInfo();
     drawPreview();
+    document.dispatchEvent(new Event('fyp:frames'));
   }
   // ---------- tabs (UI version "tabs light") ----------
   // Overview / Frames / Try-on / Details. The try-on preview is ONE canvas: it is moved into the
@@ -882,7 +923,7 @@
     if(g.hasAttribute('data-frame')){
       const card = document.querySelector('#recList .rec-card[data-id="'+g.getAttribute('data-frame')+'"]');
       state.selectedFrameId = g.getAttribute('data-frame');
-      selectStyle(g.getAttribute('data-style'), g.getAttribute('data-name'));
+      selectStyle(g.getAttribute('data-style'));
       document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.toggle('sel', c === card));
     }
     if(g.hasAttribute('data-pd')){
@@ -891,6 +932,50 @@
     showTab(g.getAttribute('data-goto'));
     if(g.hasAttribute('data-pd')) document.getElementById('pdInput').focus();
   });
+  // Saved with a rating, only if the person ticks the box: what was measured, and how this frame was ranked for them.
+  // Numbers and labels only, never the photo. Bump `version` whenever the scoring rules change, so old and new
+  // ratings are not mixed up in the analysis.
+  function ratingContext(id){
+    if(!state.metrics || !state.shape) return null;
+    const round = v => (typeof v === 'number' && isFinite(v)) ? Math.round(v*1000)/1000 : null;
+    const m = state.metrics, a = state.asym || {}, sc = getScale();
+    const all = rankFrames(true), r = all.find(x => x.frame.id === id);
+    if(!r) return null;
+    const place = list => { const i = list.findIndex(x => x.frame.id === id); return i < 0 ? null : i+1; };
+    const sub = {};
+    Object.keys(r.sub).forEach(k => { sub[k] = round(r.sub[k]); });
+    return {
+      version: 1, scanId: state.scanId, source: state.source,
+      face: {
+        shape: state.shape, measuredShape: state.measuredShape, shapeFrom: state.shapeSource || 'measurements',
+        lengthToCheek: round(m.faceLength / m.cheekboneWidth), foreheadToCheek: round(m.foreheadWidth / m.cheekboneWidth),
+        jawToCheek: round(m.jawWidth / m.cheekboneWidth), cheekMm: round(m.cheekboneWidth * sc.mmPerPx),
+        pdMm: round(sc.pdMm), pdFrom: sc.source
+      },
+      asymmetry: { level: a.level || null, height: round(a.heightScore), width: round(a.widthScore),
+                   turn: round(a.turnPct), stability: a.stability || null },
+      prefs: { goal: state.prefGoal, maxPrice: state.prefMaxPrice },
+      // rank: place in the list the person saw (null = over their budget). rankAll: place in the whole catalogue.
+      ranking: { rank: place(rankFrames()), rankAll: place(all), outOf: all.length, score: round(r.score), sub: sub, weights: WEIGHTS }
+    };
+  }
+
+  // What account.js (favourites and ratings) needs from this file.
+  window.FYP = {
+    ratingContext: ratingContext,
+    scanId: () => state.scanId || '',
+    frames: FRAMES,
+    hasResults: () => currentScreen === 'results',
+    currentFrame: () => FRAMES.find(f => f.id === state.selectedFrameId) || null,
+    tryFrame: id => {
+      const f = FRAMES.find(x => x.id === id);
+      if(!f || currentScreen !== 'results') return;
+      state.selectedFrameId = f.id;
+      selectStyle(f.style);
+      document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.toggle('sel', c.getAttribute('data-id') === f.id));
+      showTab('try');
+    }
+  };
   document.getElementById('recMore').addEventListener('click', ()=>{
     state.recShowAll = !state.recShowAll;
     renderRecommendations();
@@ -1065,10 +1150,13 @@
       ' This is a fitting indicator from one photo, not a medical assessment.';
   }
 
+  // Random label for one scan. It only links the ratings given after the same scan; it does not identify anyone.
+  function newScanId(){ return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10); }
+
   function renderResults(){
     const m = state.metrics;
     // fresh layout state for each new reading (fuseWithModel re-renders: keep the choice it can keep)
-    if(state.resultsFor !== state.photoCanvas){ state.resultsFor = state.photoCanvas; state.recShowAll = true; state.selectedFrameId = null; showTab('overview', true); }
+    if(state.resultsFor !== state.photoCanvas){ state.resultsFor = state.photoCanvas; state.scanId = newScanId(); state.recShowAll = true; state.selectedFrameId = null; showTab('overview', true); }
     renderMeasurementGrid();
     renderAsymmetry();
     renderRecommendations();
@@ -1128,8 +1216,11 @@
       card.className = 'style-card' + (recommendedSet.has(styleName) ? ' recommended':'');
       card.innerHTML = '<canvas width="130" height="56"></canvas><div class="label">'+styleName+'</div>';
       card.addEventListener('click', ()=>{
-        state.selectedFrameId = null;
-        document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.remove('sel'));
+        // A style tile picks the best-matching catalogue frame of that style, so it can still be saved and rated.
+        const ofStyle = r => r.frame.style === styleName;
+        const best = ((state.ranked || []).find(ofStyle) || rankFrames(true).find(ofStyle)).frame;
+        state.selectedFrameId = best.id;
+        document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.toggle('sel', c.getAttribute('data-id') === best.id));
         selectStyle(styleName);
       });
       gallery.appendChild(card);
@@ -1152,7 +1243,7 @@
       document.querySelectorAll('#recList .rec-card').forEach(c=>c.classList.toggle('sel', c.getAttribute('data-id') === pick.frame.id));
     }
     fitPreviewToPhoto();
-    document.getElementById('tryName').textContent = pick ? pick.frame.name+' \u00b7 '+pick.frame.style+' style' : state.selectedStyle+' style';
+    renderTryInfo();
     drawPreview();
     renderSummary();
     document.dispatchEvent(new Event('fyp:results'));   // lets eval.js reset its form for the new scan
@@ -1172,6 +1263,14 @@
     });
   }
 
+  function currentFrame(){ return FRAMES.find(f => f.id === state.selectedFrameId) || null; }
+  // Width to draw the glasses at, in photo pixels: the frame's real width in mm, converted with the
+  // same mm-per-pixel scale as the measurements. (Without a frame: 85% of temple width.)
+  function tryWidthPx(){
+    const f = currentFrame();
+    return f ? f.frontMm / getScale().mmPerPx : state.metrics.foreheadWidth * 0.85;
+  }
+
   function drawPreview(){
     if(liveRunning) return;   // the live loop redraws every frame with the current style/colour
     const canvas = document.getElementById('previewCanvas');
@@ -1185,22 +1284,23 @@
     const cx = (p.eyeL.x + p.eyeR.x)/2 * s;
     const cy = (p.eyeL.y + p.eyeR.y)/2 * s;
     const angle = Math.atan2(p.eyeR.y - p.eyeL.y, p.eyeR.x - p.eyeL.x);
-    // Sizing guideline from face-shape research: frames should cover ~85% of
-    // temple width, regardless of face shape.
-    const totalWidth = state.metrics.foreheadWidth * 0.85 * s;
+    const totalWidth = tryWidthPx() * s;
 
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(angle);
-    drawGlasses(ctx, state.selectedStyle, 0, 0, totalWidth, state.selectedColor, false);
+    drawGlasses(ctx, state.selectedStyle, 0, 0, totalWidth, state.selectedColor, false, { frame:currentFrame() });
     ctx.restore();
   }
 
   // ---------- glasses drawing ----------
   // frame proportions shared by the static preview and the live renderer
-  function lensDims(style, totalWidth){
-    const bridge = totalWidth * 0.14;
-    const lensW = (totalWidth - bridge) / 2;
+  // With a catalogue frame, lens and bridge use its own mm sizes; the rest of the front (up to `half`)
+  // is the end pieces. Lens height is not in the catalogue, so it follows the style's proportions.
+  function lensDims(style, totalWidth, frame){
+    const k = frame ? totalWidth / frame.frontMm : 0;
+    const bridge = frame ? frame.bridgeMm * k : totalWidth * 0.14;
+    const lensW = frame ? frame.lensMm * k : (totalWidth - bridge) / 2;
     let lensH;
     switch(style){
       case 'Aviator': lensH = lensW * 0.92; break;
@@ -1209,12 +1309,12 @@
       case 'Oval': lensH = lensW * 0.72; break;
       default: lensH = lensW * 0.66;
     }
-    return {bridge, lensW, lensH};
+    return {bridge, lensW, lensH, half: frame ? totalWidth/2 : bridge/2 + lensW*0.98};
   }
 
   function drawGlasses(ctx, style, cx, cy, totalWidth, color, isIcon, opts){
     opts = opts || {};
-    const {bridge, lensW, lensH} = lensDims(style, totalWidth);
+    const {bridge, lensW, lensH, half} = lensDims(style, totalWidth, opts.frame);
     const leftCx = cx - (bridge/2 + lensW/2);
     const rightCx = cx + (bridge/2 + lensW/2);
     const lensY = cy;
@@ -1283,10 +1383,22 @@
     // floating blob against skin tone rather than a subtle detail.
 
     if(!isIcon){
+      // end pieces: from each lens out to the full width of the frame
+      if(opts.frame){
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineWidth = rimW*1.3;
+        [-1, 1].forEach(sg=>{
+          const x0 = cx + sg*(bridge/2 + lensW*0.98), x1 = cx + sg*(half - rimW*0.65);
+          ctx.strokeStyle = frameGradient(ctx, color, (x0+x1)/2, lensY - lensH*0.15, lensW*0.4, lensH*0.4);
+          ctx.beginPath(); ctx.moveTo(x0, lensY - lensH*0.17); ctx.lineTo(x1, lensY - lensH*0.15); ctx.stroke();
+        });
+        ctx.restore();
+      }
       // hinges
       const hingeSize = Math.max(3, totalWidth*0.022);
-      drawHinge(ctx, leftCx - lensW*0.48, lensY - lensH*0.15, hingeSize, color);
-      drawHinge(ctx, rightCx + lensW*0.48, lensY - lensH*0.15, hingeSize, color);
+      drawHinge(ctx, cx - half + hingeSize*0.5, lensY - lensH*0.15, hingeSize, color);
+      drawHinge(ctx, cx + half - hingeSize*0.5, lensY - lensH*0.15, hingeSize, color);
 
       // curved temple arms, angled back toward the ears (live mode draws its own 3-D arms)
       if(!opts.skipArms){
@@ -1295,12 +1407,13 @@
       ctx.strokeStyle = frameGradient(ctx, color, leftCx-lensW*0.8, lensY, lensW*0.6, lensH*0.6);
       ctx.globalAlpha = 0.9;
       ctx.beginPath();
-      ctx.moveTo(leftCx - lensW*0.48, lensY - lensH*0.15);
-      ctx.quadraticCurveTo(leftCx - lensW*0.9, lensY - lensH*0.02, leftCx - lensW*1.2, lensY + lensH*0.32);
+      const armX = opts.frame ? totalWidth*0.03 : lensW*0.7;      // seen from the front, real arms run straight back
+      ctx.moveTo(cx - half, lensY - lensH*0.15);
+      ctx.quadraticCurveTo(cx - half - armX*0.6, lensY - lensH*0.02, cx - half - armX, lensY + lensH*0.32);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(rightCx + lensW*0.48, lensY - lensH*0.15);
-      ctx.quadraticCurveTo(rightCx + lensW*0.9, lensY - lensH*0.02, rightCx + lensW*1.2, lensY + lensH*0.32);
+      ctx.moveTo(cx + half, lensY - lensH*0.15);
+      ctx.quadraticCurveTo(cx + half + armX*0.6, lensY - lensH*0.02, cx + half + armX, lensY + lensH*0.32);
       ctx.stroke();
       ctx.globalAlpha = 1;
       ctx.lineCap = 'butt';
@@ -1578,7 +1691,7 @@
     // how much bigger/smaller is the face now than in the calibrated photo?
     const f1 = vlen(vsub(e1, e2)) / m.ipd;
     const f2 = vlen(vsub(P(234), P(454))) / m.cheekboneWidth;
-    const W  = m.foreheadWidth * 0.85 * (f1 + f2) / 2;     // same 85%-of-temple-width rule as the static preview
+    const W  = tryWidthPx() * (f1 + f2) / 2;               // same real-size rule as the static preview
     const d  = W * 0.09;                                    // frame front sits a little ahead of the eyes
     return { cx: mid.x - ez.x*d, cy: mid.y - ez.y*d, W, ex, ey, ez };
   }
@@ -1595,8 +1708,9 @@
   function drawLiveGlasses(ctx, pose, style, color){
     const W = pose.W, ex = pose.ex, ey = pose.ey, ez = pose.ez;
     if(!isFinite(W) || W <= 0) return;
-    const {bridge, lensW, lensH} = lensDims(style, W);
-    const hx = bridge/2 + lensW*0.98, hy = -lensH*0.15;      // hinge position, matches drawGlasses()
+    const frame = currentFrame();
+    const {lensH, half} = lensDims(style, W, frame);
+    const hx = half, hy = -lensH*0.15;      // hinge position, matches drawGlasses()
     const at = (lx,ly,lz)=>({ x: pose.cx + lx*ex.x + ly*ey.x + lz*ez.x, y: pose.cy + lx*ex.y + ly*ey.y + lz*ez.y });
     const rimW = Math.max(1.3, W*0.022);
 
@@ -1624,7 +1738,7 @@
     // front frame: the normal 2-D drawing, mapped through the head's orientation
     ctx.save();
     ctx.transform(ex.x, ex.y, ey.x, ey.y, pose.cx, pose.cy);
-    drawGlasses(ctx, style, 0, 0, W, color, false, { skipArms:true, noRefraction:true });
+    drawGlasses(ctx, style, 0, 0, W, color, false, { skipArms:true, noRefraction:true, frame });
     ctx.restore();
   }
 

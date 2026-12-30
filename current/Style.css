@@ -720,3 +720,54 @@ html,body{ background:#efece5; }
   .ov-photo, .try-photo{ max-width:none; }
   #pane-frames .rec-card .rec-subs{ grid-template-columns:1fr; }
 }
+
+/* ---- account, favourites and ratings ---- */
+.head-side{ display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+.acct{ display:flex; gap:8px; }
+.acct[hidden]{ display:none; }
+.acct .btn{ width:auto; padding:8px 12px; font-size:12.5px; }
+.heart{ width:40px; height:40px; flex:0 0 auto; padding:0; border:1px solid var(--line); border-radius:50%; background:#ffffff; color:var(--rust); font-size:20px; line-height:1; cursor:pointer; }
+.heart:hover{ background:#fbefea; }
+.heart:disabled{ opacity:0.6; }
+.heart:focus-visible, .stars button:focus-visible{ outline:2px solid var(--brass); outline-offset:2px; }
+.try-top{ display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.try-top .try-name{ margin:0; text-align:left; }
+.rate{ margin-top:14px; padding:14px; border:1px solid var(--line); border-radius:10px; background:var(--lab-2); font-size:14px; }
+.rate[hidden], .rate form[hidden]{ display:none; }
+.stars{ display:flex; margin:4px 0; }
+.stars button{ width:44px; height:44px; padding:0; border:none; background:none; color:var(--brass); font-size:28px; line-height:1; cursor:pointer; }
+.rate textarea{ display:block; width:100%; margin-bottom:10px; resize:vertical; }
+.rate textarea, .dlg input{ font:inherit; font-size:16px; padding:9px 11px; color:var(--ink); background:#ffffff; border:1px solid #c9c1b3; border-radius:8px; }
+.rate .btn[hidden]{ display:none; }
+#rateEdit, #rateCancel{ margin-top:8px; }
+.rate-share{ display:flex; gap:9px; align-items:flex-start; margin-bottom:12px; font-size:13px; line-height:1.45; cursor:pointer; }
+.rate-share input{ flex:none; width:18px; height:18px; margin:1px 0 0; }
+.rate-msg{ font-size:13px; color:var(--ink-dim); }
+.dlg{ width:min(400px, calc(100vw - 32px)); padding:24px; color:var(--ink); background:#ffffff; border:1px solid var(--line); border-radius:14px; }
+.dlg::backdrop{ background:rgba(29,35,41,0.5); }
+.dlg h2{ margin:0 32px 8px 0; font-size:20px; }
+.dlg p{ margin:0 0 14px; font-size:14px; line-height:1.5; color:var(--ink-dim); }
+.dlg form{ display:flex; flex-direction:column; gap:12px; margin-bottom:14px; }
+.dlg label{ display:flex; flex-direction:column; gap:5px; font-size:13.5px; }
+.dlg .dlg-small{ margin:14px 0 0; font-size:12.5px; }
+.dlg-err{ font-size:13.5px; color:var(--rust); }
+.dlg-err:empty{ display:none; }
+.dlg-x{ position:absolute; top:12px; right:12px; width:40px; height:40px; border:none; background:none; color:var(--ink-dim); font-size:24px; cursor:pointer; }
+.fav-row{ display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+.fav-row > div{ flex:1; min-width:0; }
+.fav-row span{ display:block; margin-top:2px; font-size:13px; color:var(--ink-dim); }
+.fav-row .btn{ width:auto; padding:8px 12px; font-size:12.5px; }
+#favNote:empty{ display:none; }
+#favList + #favNote{ margin:12px 0 0; }
+.toast{ position:fixed; left:50%; bottom:max(20px, env(safe-area-inset-bottom, 0px)); transform:translateX(-50%); max-width:calc(100vw - 32px); padding:11px 16px; border-radius:10px; background:#1d2329; color:#ffffff; font-size:14px; z-index:50; }
+.toast[hidden]{ display:none; }
+.size-note{ margin:0 0 10px; font-size:13px; line-height:1.5; color:var(--ink-dim); }
+.size-note:empty{ display:none; }
+.size-note b{ color:var(--ink); font-weight:500; }
+.size-row{ display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 10px; }
+.size-btn{ flex:1 1 84px; min-height:48px; padding:7px 8px; border:1px solid var(--line); border-radius:8px; background:#ffffff; color:var(--ink); font:inherit; font-size:14px; cursor:pointer; }
+.size-btn b{ display:block; font-weight:500; }
+.size-btn span{ font-size:12px; color:var(--ink-dim); }
+.size-btn:hover{ background:#fbf5ec; }
+.size-btn[aria-pressed="true"]{ border-color:var(--brass); box-shadow:0 0 0 1px var(--brass) inset; background:#fbf5ec; }
+.size-btn:focus-visible{ outline:2px solid var(--brass); outline-offset:2px; }

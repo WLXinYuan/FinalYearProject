@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Final Year Project — AR Eyewear Fitting</title>
-<link rel="stylesheet" href="style.css?v=27" />
+<link rel="stylesheet" href="style.css?v=32" />
 </head>
 <body>
 <div class="app">
@@ -25,7 +25,13 @@
         <span>AR EYEWEAR FITTING — PROTOTYPE BUILD</span>
       </div>
     </div>
-    <div class="stagebadge" id="stageBadge">STAGE 01 / INPUT</div>
+    <div class="head-side">
+      <div class="acct" id="acctBar">
+        <button type="button" class="btn secondary" id="favBtn">&#9829; Favourites</button>
+        <button type="button" class="btn secondary" id="acctBtn">Sign in</button>
+      </div>
+      <div class="stagebadge" id="stageBadge">STAGE 01 / INPUT</div>
+    </div>
   </div>
 
   <div class="body">
@@ -178,6 +184,7 @@
             </div>
             <span class="rec-sample">SAMPLE CATALOGUE</span>
           </div>
+          <p class="size-note"><b>What does “mm wide” mean?</b> It is the full width of the frame, from one outer edge to the other. The closer it is to your face width at the cheekbones, the better the fit.</p>
           <div class="rec-list" id="recList"></div>
           <button type="button" class="btn secondary rec-more" id="recMore" style="display:none;"></button>
           <div class="rec-note" id="recNote"></div>
@@ -189,12 +196,28 @@
         <div class="try-cols">
           <div class="try-photo" id="slotTry"></div>
           <div class="try-side">
-            <div class="try-name" id="tryName">&mdash;</div>
+            <div class="try-top"><div class="try-name" id="tryName">&mdash;</div><span id="tryHeart"></span></div>
+            <p class="size-note" id="tryInfo"></p>
+            <div class="try-k">Frame size (full width)</div>
+            <div class="size-row" id="sizeRow" role="group" aria-label="Frame size"></div>
             <div class="try-k">Frame colour</div>
             <div class="color-row" id="colorRow" aria-label="Frame colour"></div>
             <button type="button" class="pd-edit-link" id="liveToggle" style="display:none; margin-bottom:10px;">Show captured photo instead</button>
             <div class="try-k">Style</div>
             <div class="style-gallery" id="styleGallery"></div>
+            <div class="rate" id="rateBox" hidden>
+              <strong id="rateTitle">Rate this frame</strong>
+              <form id="rateForm">
+                <div class="stars" id="rateStars" role="group" aria-label="Rating out of 5"></div>
+                <textarea id="rateComment" maxlength="500" rows="2" placeholder="Comment (optional)" aria-label="Comment (optional)"></textarea>
+                <label class="rate-share"><input type="checkbox" id="rateShare" />
+                  <span>Also save my scan results with this rating, for this student project: face shape and proportions, symmetry, pupil distance, style goal and budget, and how this frame was ranked. My photo is never sent. (Optional)</span></label>
+                <button class="btn" id="rateSend" disabled>Send rating</button>
+                <button type="button" class="btn secondary" id="rateCancel" hidden>Cancel</button>
+              </form>
+              <div class="rate-msg" id="rateMsg" role="status"></div>
+              <button type="button" class="btn secondary" id="rateEdit" hidden>Change rating</button>
+            </div>
           </div>
         </div>
       </div>
@@ -245,7 +268,7 @@
         </section>
         <details class="fold" id="foldHow">
           <summary><span class="fold-title">How this works</span><span class="fold-sum">Method and sources</span></summary>
-          <div class="fold-body footnote">face length, forehead (temple) width, cheekbone width, and jaw width are measured from your marked points, then compared to classify a face shape. A photo has no built-in real-world scale, so cm figures need a reference: your entered PD if you gave one; otherwise, for camera scans, your iris width, taken as 12.9mm (the textbook adult average is about 11.7mm, but this app's face tracker reads the iris slightly small, so the value was corrected against a credit-card measurement, so far on one person only); for uploaded photos, the population-average PD of 63mm. Treat the cm values as approximate, or measure your real pupil distance with a credit card (link above) and enter it. Recommended styles follow a face-shape-to-frame table drawn from published styling guidance, and frame width is sized to ~85% of your temple width, per the same guidance. Worth knowing: in a survey cited alongside this research, people's actual frame choices matched these guidelines only about 76% of the time — treat this as a starting point, not a rule.</div>
+          <div class="fold-body footnote">face length, forehead (temple) width, cheekbone width, and jaw width are measured from your marked points, then compared to classify a face shape. A photo has no built-in real-world scale, so cm figures need a reference: your entered PD if you gave one; otherwise, for camera scans, your iris width, taken as 12.9mm (the textbook adult average is about 11.7mm, but this app's face tracker reads the iris slightly small, so the value was corrected against a credit-card measurement, so far on one person only); for uploaded photos, the population-average PD of 63mm. Treat the cm values as approximate, or measure your real pupil distance with a credit card (link above) and enter it. Recommended styles follow a face-shape-to-frame table drawn from published styling guidance, and the try-on draws each sample frame at its listed width, lens width and bridge width, using the same scale as your measurements (lens height is not listed, so it follows the style). Worth knowing: in a survey cited alongside this research, people's actual frame choices matched these guidelines only about 76% of the time — treat this as a starting point, not a rule.</div>
         </details>
       </div>
 
@@ -258,7 +281,32 @@
   </div>
 </div>
 
-<script src="script.js?v=27"></script>
+<!-- ================= ACCOUNT / FAVOURITES ================= -->
+<dialog class="dlg" id="authDialog" aria-labelledby="authTitle">
+  <button type="button" class="dlg-x" data-close aria-label="Close">&times;</button>
+  <h2 id="authTitle">Sign in</h2>
+  <p id="authNote"></p>
+  <form id="authForm">
+    <label>Email <input type="email" id="authEmail" autocomplete="email" required /></label>
+    <label>Password <input type="password" id="authPass" minlength="6" required /></label>
+    <div class="dlg-err" id="authErr" role="alert"></div>
+    <button class="btn primary" id="authSubmit">Sign in</button>
+  </form>
+  <button type="button" class="linkbtn" id="authSwitch"></button>
+  <p class="dlg-small">Only your email, password and saved frames go to the account service. Your face photo is never sent. Your measurements are sent only if you tick the box when you rate a frame.</p>
+</dialog>
+<dialog class="dlg" id="favDialog" aria-labelledby="favTitle">
+  <button type="button" class="dlg-x" data-close aria-label="Close">&times;</button>
+  <h2 id="favTitle">Your favourites</h2>
+  <div id="favList"></div>
+  <p id="favNote"></p>
+</dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="script.js?v=31"></script>
+<script src="vendor/supabase.js"></script>
+<script src="backend.js?v=3"></script>
+<script src="account.js?v=4"></script>
 <script src="modelcheck.js?v=2"></script>
 <script type="module" src="scanner.js?v=10"></script>
 </body>
